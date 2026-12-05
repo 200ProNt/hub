@@ -88,6 +88,82 @@ class SidebarTests(unittest.TestCase):
             with self.subTest(style=style):
                 self.run_in_hub(check, style)
 
+    def test_sidebar_group_animation_reverses_and_menu_uses_theme(self):
+        def check(hub):
+            from System import TimeSpan
+            from System.Windows import RoutedEventArgs, Visibility
+            from System.Windows.Automation import AutomationProperties
+            from System.Windows.Controls import Button
+            from System.Windows.Threading import Dispatcher, DispatcherFrame, DispatcherTimer
+
+            def wait_for_layout(milliseconds):
+                frame = DispatcherFrame()
+                timer = DispatcherTimer()
+                timer.Interval = TimeSpan.FromMilliseconds(milliseconds)
+
+                def stop(*_):
+                    timer.Stop()
+                    frame.Continue = False
+
+                timer.Tick += stop
+                timer.Start()
+                Dispatcher.PushFrame(frame)
+
+            window = hub.window
+            window.ShowActivated = False
+            window.ShowInTaskbar = False
+            window.Opacity = 0
+            window.Show()
+            wait_for_layout(25)
+            nav = hub.widget("Nav")
+            group = next(item for item in nav.Children if AutomationProperties.GetName(item) == "Tools")
+            viewport = hub.navigation["automation"].Parent.Parent.Parent
+            arrow = group.Content.Children[0].RenderTransform
+            height = viewport.ActualHeight
+            self.assertGreater(height, 0)
+            self.assertEqual(arrow.Angle, 90)
+
+            def click_group():
+                group.RaiseEvent(RoutedEventArgs(Button.ClickEvent))
+
+            with patch.object(hub, "motion_enabled", return_value=True):
+                click_group()
+                self.assertEqual(viewport.Visibility, Visibility.Visible)
+                self.assertTrue(viewport.HasAnimatedProperties)
+                self.assertTrue(arrow.HasAnimatedProperties)
+                click_group()
+                wait_for_layout(275)
+                self.assertEqual(viewport.Visibility, Visibility.Visible)
+                self.assertEqual(viewport.ActualHeight, height)
+                self.assertEqual(arrow.Angle, 90)
+                click_group()
+                wait_for_layout(275)
+                self.assertEqual(viewport.Visibility, Visibility.Collapsed)
+                self.assertEqual(arrow.Angle, 0)
+
+            click_group()
+            self.assertEqual(viewport.Visibility, Visibility.Visible)
+            self.assertEqual(arrow.Angle, 90)
+
+            row = hub.navigation["notes"].Parent
+            menu = row.ContextMenu
+            menu.PlacementTarget = row
+            menu.Opacity = 0
+            menu.IsOpen = True
+            try:
+                wait_for_layout(25)
+                surface = menu.Template.FindName("MenuSurface", menu)
+                self.assertEqual(surface.Background.Color, window.Resources["Layer"].Color)
+                for item in menu.Items:
+                    self.assertIsNotNone(item.Template.FindName("MenuRow", item))
+                    self.assertEqual(item.Icon.Stroke.Color, window.Resources["Ink"].Color)
+            finally:
+                menu.IsOpen = False
+
+        for style in ("glass", "material"):
+            with self.subTest(style=style):
+                self.run_in_hub(check, style)
+
     def test_window_opacity_preserves_text_and_controls_the_acrylic(self):
         def check(hub):
             from System.Windows.Automation import AutomationProperties

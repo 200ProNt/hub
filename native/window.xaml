@@ -575,6 +575,52 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="SidebarContextMenu" TargetType="ContextMenu">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="Background" Value="{DynamicResource Layer}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="MinWidth" Value="148" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContextMenu">
+            <Border x:Name="MenuSurface" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                    CornerRadius="{DynamicResource RowRadius}" Padding="{TemplateBinding Padding}">
+              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SidebarMenuItem" TargetType="MenuItem">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="MenuItem">
+            <Border x:Name="MenuRow" CornerRadius="{DynamicResource FieldRadius}"
+                    Background="Transparent" Padding="{TemplateBinding Padding}">
+              <DockPanel>
+                <ContentPresenter DockPanel.Dock="Left" ContentSource="Icon"
+                                  Width="16" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="MenuRow" Property="Background" Value="{DynamicResource Selected}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="MenuRow" Property="Opacity" Value=".55" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="SidebarRecoveryTab" TargetType="TabItem">
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
       <Setter Property="Padding" Value="12,7" />

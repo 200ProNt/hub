@@ -1,8 +1,10 @@
 """Группы бокового меню и восстановление скрытых разделов."""
 
-from System.Windows import HorizontalAlignment, Point, Thickness, VerticalAlignment, Visibility
+from math import isnan
+
+from System.Windows import HorizontalAlignment, Point, Size, Thickness, VerticalAlignment, Visibility
 from System.Windows.Automation import AutomationProperties
-from System.Windows.Controls import Button, ContextMenu, Dock, DockPanel, Grid, MenuItem, StackPanel, TabControl, TabItem
+from System.Windows.Controls import Border, Button, ContextMenu, Dock, DockPanel, Grid, MenuItem, StackPanel, TabControl, TabItem
 from System.Windows.Data import Binding
 from System.Windows.Media import Brushes, RotateTransform
 
@@ -50,15 +52,14 @@ def build(hub, titles, tool_title):
         pinned = tool in state["pinned"]
         pin_label = tr("Unpin", "Открепить") if pinned else tr("Pin", "Закрепить")
         pin_action = lambda: move(tool, None if pinned else "pinned")
-        menu = ContextMenu()
-        menu.SetResourceReference(ContextMenu.BackgroundProperty, "Layer")
-        menu.SetResourceReference(ContextMenu.ForegroundProperty, "Ink")
+        menu = make(ContextMenu, Style=hub.window.FindResource("SidebarContextMenu"))
+        item_style = hub.window.FindResource("SidebarMenuItem")
         for caption, icon, callback in (
             (pin_label, "pin", pin_action),
             (tr("Hide", "Скрыть"), "hide", lambda: move(tool, "hidden")),
             (tr("Remove", "Удалить"), "close", lambda: move(tool, "removed")),
         ):
-            item = make(MenuItem, Header=caption, Icon=glyph(icon, 14))
+            item = make(MenuItem, Header=caption, Icon=glyph(icon, 14), Style=item_style)
             def invoke(_sender, _event, handler=callback):
                 try:
                     handler()
@@ -99,8 +100,11 @@ def build(hub, titles, tool_title):
 
     def add_group(group, title, icon, entries):
         content = StackPanel()
+        viewport = make(Border, Child=content, ClipToBounds=True)
         heading = make(DockPanel, LastChildFill=True)
         arrow = glyph("chevron", 10, "Muted")
+        rotation = RotateTransform()
+        arrow.RenderTransform = rotation
         arrow.RenderTransformOrigin = Point(.5, .5)
         DockPanel.SetDock(arrow, Dock.Right)
         heading.Children.Add(arrow)
@@ -112,12 +116,46 @@ def build(hub, titles, tool_title):
         heading.Children.Add(caption)
         hub.nav_labels.append(caption)
 
-        def show_group():
+        revision = 0
+
+        def show_group(animate=False):
+            nonlocal revision
+            revision += 1
+            current = revision
             collapsed = group in state["collapsed"]
-            arrow.RenderTransform = RotateTransform(0 if collapsed else 90)
-            content.Visibility = Visibility.Collapsed if collapsed else Visibility.Visible
+            angle = 0 if collapsed else 90
             AutomationProperties.SetItemStatus(
                 header, tr("Collapsed", "Свёрнуто") if collapsed else tr("Expanded", "Развёрнуто"))
+            if collapsed and content.IsKeyboardFocusWithin:
+                header.Focus()
+            content.IsHitTestVisible = not collapsed
+
+            def finish(*_):
+                if current != revision:
+                    return
+                visibility = Visibility.Collapsed if collapsed else Visibility.Visible
+                viewport.Visibility = content.Visibility = visibility
+                viewport.ClearValue(Border.HeightProperty)
+                viewport.BeginAnimation(Border.HeightProperty, None)
+
+            if not (animate and viewport.IsLoaded and hub.motion_enabled()):
+                rotation.BeginAnimation(RotateTransform.AngleProperty, None)
+                rotation.Angle = angle
+                finish()
+                return
+
+            start = 0 if viewport.Visibility == Visibility.Collapsed else (
+                viewport.ActualHeight if isnan(viewport.Height) else viewport.Height)
+            viewport.Visibility = content.Visibility = Visibility.Visible
+            end = 0
+            if not collapsed:
+                content.Measure(Size(nav.ActualWidth, float("inf")))
+                end = content.DesiredSize.Height
+            old_angle = rotation.Angle
+            rotation.Angle = angle
+            hub._transition(rotation, RotateTransform.AngleProperty, old_angle, angle, 200)
+            viewport.Height = end
+            hub._transition(viewport, Border.HeightProperty, start, end, 200, completed=finish)
 
         def toggle_group():
             if group in state["collapsed"]:
@@ -125,7 +163,7 @@ def build(hub, titles, tool_title):
             else:
                 state["collapsed"].append(group)
             set_state()
-            show_group()
+            show_group(animate=True)
 
         header = hub.button(title, toggle_group, "Text")
         header.Content = heading
@@ -136,7 +174,7 @@ def build(hub, titles, tool_title):
         header.BorderThickness = Thickness(0)
         header.HorizontalContentAlignment = HorizontalAlignment.Stretch
         nav.Children.Add(header)
-        nav.Children.Add(content)
+        nav.Children.Add(viewport)
         for tool in entries:
             add_tool(content, tool)
         show_group()

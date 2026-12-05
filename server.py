@@ -48,12 +48,26 @@ DATA_DIR = paths.DATA_DIR
 START_PORT = 8770
 PORT_ATTEMPTS = 30
 MAX_BODY_BYTES = 8 * 1024 * 1024
-VERSION = "1.6.1.3"
+VERSION = "1.6.1.3.1"
 
 # История версий для вкладки «О программе». Новые записи — сверху.
 CHANGELOG = [
     {
         "version": VERSION,
+        "date": "2026-12-05",
+        "title": "Плавное сворачивание групп и контекстное меню",
+        "title_en": "Smooth sidebar groups and context menu",
+        "items": [
+            "Группы бокового меню плавно сворачиваются и разворачиваются, а стрелки поворачиваются.",
+            "Контекстное меню разделов использует цвета текущей темы без белой полосы под иконками.",
+        ],
+        "items_en": [
+            "Sidebar groups collapse and expand smoothly, with animated arrows.",
+            "Sidebar context menus follow the current theme and no longer show a white strip behind icons.",
+        ],
+    },
+    {
+        "version": "1.6.1.3",
         "date": "2026-12-05",
         "title": "Настраиваемое меню и прозрачность окна",
         "title_en": "Customizable sidebar and window opacity",

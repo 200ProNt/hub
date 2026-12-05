@@ -396,10 +396,12 @@ class HubWindow:
         return self.settings.get("hub-motion", "on") == "on" and SystemParameters.ClientAreaAnimation
 
     @staticmethod
-    def _transition(target, prop, start, end, milliseconds):
+    def _transition(target, prop, start, end, milliseconds, *, completed=None):
         effect = DoubleAnimation(start, end, Duration(TimeSpan.FromMilliseconds(milliseconds)))
         effect.EasingFunction = make(CubicEase, EasingMode=EasingMode.EaseOut)
         effect.FillBehavior = FillBehavior.Stop
+        if completed is not None:
+            effect.Completed += completed
         target.BeginAnimation(prop, effect)
 
     def animate(self, element, kind="page"):
