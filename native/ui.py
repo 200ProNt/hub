@@ -407,13 +407,7 @@ class HubWindow:
     def animate(self, element, kind="page"):
         if not self.motion_enabled():
             return
-        if kind == "chart":
-            scale = ScaleTransform(1, 1)
-            element.RenderTransformOrigin = Point(.5, .5)
-            element.RenderTransform = scale
-            self._transition(scale, ScaleTransform.ScaleXProperty, .88, 1, 340)
-            self._transition(scale, ScaleTransform.ScaleYProperty, .08, 1, 480)
-        elif kind in ("press", "sheet"):
+        if kind in ("press", "sheet"):
             scale = ScaleTransform(1, 1)
             element.RenderTransformOrigin = Point(.5, .5 if kind == "press" else 0)
             element.RenderTransform = scale

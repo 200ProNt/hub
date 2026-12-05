@@ -531,12 +531,45 @@ def _bigfiles(page):
         (tr("Delete permanently", "Удалить навсегда"), lambda: _remove(page, "bigfiles", page.selected(box, state["items"]), "delete", refresh)),
     )
 
-def _disk_chart(canvas, entries, activate):
+def _reveal_disk_chart(canvas):
+    from System import TimeSpan
+    from System.Windows import Duration, Rect
+    from System.Windows.Media import CombinedGeometry, GeometryCombineMode, RectangleGeometry, RotateTransform
+    from System.Windows.Media.Animation import DoubleAnimation
+
+    center = canvas.Width / 2
+    first = RotateTransform(0, center, center)
+    second = RotateTransform(180, center, center)
+
+    def clipped_half(left, rotation):
+        half = RectangleGeometry(Rect(left, 0, center, canvas.Height))
+        moving = RectangleGeometry(Rect(-center, -center, canvas.Width, 2 * canvas.Height))
+        moving.Transform = rotation
+        return CombinedGeometry(GeometryCombineMode.Intersect, half, moving)
+
+    # Reveal the right half first, then the left, while the sectors stay in place.
+    clip = CombinedGeometry(GeometryCombineMode.Union, clipped_half(center, first), clipped_half(0, second))
+    canvas.Clip = clip
+    half_time = TimeSpan.FromMilliseconds(320)
+    animation = DoubleAnimation(180, 360, Duration(half_time))
+    animation.BeginTime = half_time
+
+    def finish(*_):
+        if canvas.Clip == clip:
+            canvas.Clip = None
+
+    animation.Completed += finish
+    first.BeginAnimation(RotateTransform.AngleProperty, DoubleAnimation(0, 180, Duration(half_time)))
+    second.BeginAnimation(RotateTransform.AngleProperty, animation)
+
+
+def _disk_chart(canvas, entries, activate, *, animate=False):
     from System.Windows import Point, Size, Visibility
     from System.Windows.Media import Color, SolidColorBrush, StreamGeometry, SweepDirection
     from System.Windows.Shapes import Path as ShapePath
 
     canvas.Children.Clear()
+    canvas.Clip = None
     total = sum(item["size"] for item in entries)
     canvas.Visibility = Visibility.Visible if total else Visibility.Collapsed
     if not total:
@@ -578,6 +611,8 @@ def _disk_chart(canvas, entries, activate):
             slice_shape.MouseLeftButtonUp += lambda sender, event, entry=item: activate(entry)
         canvas.Children.Add(slice_shape)
         angle = end
+    if animate:
+        _reveal_disk_chart(canvas)
 
 
 def _diskmap(page):
@@ -742,9 +777,7 @@ def _diskmap(page):
                 count = tr(f"{item['count']} files", f"Файлов: {item['count']}")
                 return f"{item['name']}  ·  {_size(item['size'])}  ·  {ratio:.1%}  ·  {count}"
 
-            _disk_chart(chart, data["entries"], activate)
-            if chart.Visibility == Visibility.Visible:
-                page.hub.animate(chart, "chart")
+            _disk_chart(chart, data["entries"], activate, animate=page.hub.motion_enabled())
             folders_box.SelectedIndex = -1
             files_box.SelectedIndex = -1
             page.show_rows(folders_box, data["entries"], line)

@@ -48,12 +48,26 @@ DATA_DIR = paths.DATA_DIR
 START_PORT = 8770
 PORT_ATTEMPTS = 30
 MAX_BODY_BYTES = 8 * 1024 * 1024
-VERSION = "1.6.1.3.1"
+VERSION = "1.6.1.4"
 
 # История версий для вкладки «О программе». Новые записи — сверху.
 CHANGELOG = [
     {
         "version": VERSION,
+        "date": "2026-12-05",
+        "title": "Круговая анимация карты диска",
+        "title_en": "Clockwise Disk Map reveal",
+        "items": [
+            "После расчёта круговая карта диска прорисовывается по часовой стрелке, начиная сверху.",
+            "При отключённых плавных переходах карта появляется сразу.",
+        ],
+        "items_en": [
+            "When a scan completes, the Disk Map ring is revealed clockwise from the top.",
+            "When smooth transitions are off, the complete chart appears immediately.",
+        ],
+    },
+    {
+        "version": "1.6.1.3.1",
         "date": "2026-12-05",
         "title": "Плавное сворачивание групп и контекстное меню",
         "title_en": "Smooth sidebar groups and context menu",
