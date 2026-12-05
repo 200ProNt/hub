@@ -6,12 +6,13 @@ import json
 import os
 import platform
 import re
+import stat
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from tools import (
     autostart,
@@ -47,12 +48,28 @@ DATA_DIR = paths.DATA_DIR
 START_PORT = 8770
 PORT_ATTEMPTS = 30
 MAX_BODY_BYTES = 8 * 1024 * 1024
-VERSION = "1.6.1.1"
+VERSION = "1.6.1.2"
 
 # История версий для вкладки «О программе». Новые записи — сверху.
 CHANGELOG = [
     {
         "version": VERSION,
+        "date": "2026-12-05",
+        "title": "Защита QR-Drop и раскрывающиеся списки",
+        "title_en": "QR-Drop security and dropdown fixes",
+        "items": [
+            "QR-Drop открывается вручную на 10 минут. Телефон получает только текст и файлы, которыми ты поделился в текущем сеансе.",
+            "Файлы с телефона принимаются по одному, до 100 МиБ на файл и до 512 МиБ суммарно во входящей папке.",
+            "В Material You раскрывающиеся списки открываются по клику в любой части поля.",
+        ],
+        "items_en": [
+            "Start a 10-minute QR-Drop session from Hub. Phones can access only text and files you share in that session.",
+            "Hub accepts one phone upload at a time, with a 100 MiB per-file limit and a 512 MiB inbox limit.",
+            "Material You dropdowns open when you click anywhere in the field.",
+        ],
+    },
+    {
+        "version": "1.6.1.1",
         "date": "2026-12-05",
         "title": "Настраиваемый Liquid Glass",
         "title_en": "Adjustable Liquid Glass",
@@ -679,15 +696,44 @@ def _scan_diskmap(folder, selected_rust, job):
 class HubServer(ThreadingHTTPServer):
     def __init__(self, *args, **kwargs):
         self.jobs = jobs.Jobs()
+        self.drop_session = qrdrop.Session()
+        self._lan_slots = threading.BoundedSemaphore(8)
         super().__init__(*args, **kwargs)
 
+    def process_request(self, request, client_address):
+        remote = client_address[0] != "127.0.0.1"
+        if remote and not self._lan_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            if remote:
+                self._lan_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            if client_address[0] != "127.0.0.1":
+                self._lan_slots.release()
+
     def server_close(self):
+        self.drop_session.close()
         self.jobs.shutdown()
         super().server_close()
 
 
 class HubHandler(BaseHTTPRequestHandler):
     server_version = f"Hub/{VERSION}"
+    phone_get = frozenset(("/api/drop/phone/info", "/api/drop/phone/download"))
+    phone_post = frozenset(("/api/drop/send-text", "/api/drop/upload"))
+
+    def setup(self):
+        if self.client_address[0] != "127.0.0.1":
+            self.timeout = 10
+        super().setup()
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003
         if sys.stderr and args and str(args[0]).startswith(("4", "5")):
@@ -757,16 +803,20 @@ class HubHandler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "").lower()
         origin = self.headers.get("Origin")
         local_hosts = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
-        phone_routes = {
-            "GET": {"/drop", "/api/drop/info", "/api/drop/latest-text", "/api/drop/download"},
-            "POST": {"/api/drop/send-text", "/api/drop/upload"},
-        }
+        path = urlparse(self.path).path
+        phone_data = path in {"GET": self.phone_get, "POST": self.phone_post}.get(self.command, ())
         if (local and host not in local_hosts) or (
-            not local and urlparse(self.path).path not in phone_routes.get(self.command, ())
+            not local and not phone_data and not (self.command == "GET" and path == "/drop")
         ) or (origin and origin != f"http://{host}"):
             self._send_json({"error": "Запрос недоступен"}, 403)
             return False
+        if phone_data and not self._drop_allowed():
+            self._send_json({"error": "Открой действующий QR-код в Hub на ПК"}, 401)
+            return False
         return True
+
+    def _drop_allowed(self):
+        return self.server.drop_session.allows(self.headers.get("Authorization", ""))
 
     def _send_json(self, payload: dict, status: int = 200) -> None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -846,11 +896,24 @@ class HubHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _read_json(self) -> dict:
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            raise ApiError("Некорректная длина запроса")
+    def _drop_length(self, limit):
+        lengths = self.headers.get_all("Content-Length", [])
+        if (len(lengths) != 1 or re.fullmatch(r"[0-9]{1,10}", lengths[0]) is None
+                or self.headers.get_all("Transfer-Encoding")):
+            raise ApiError("Некорректная длина запроса", 400)
+        length = int(lengths[0])
+        if length > limit:
+            raise ApiError("Запрос слишком большой", 413)
+        return length
+
+    def _read_json(self, *, drop=False) -> dict:
+        if drop:
+            length = self._drop_length(qrdrop.MAX_TEXT_BYTES * 6 + 1024)
+        else:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ApiError("Некорректная длина запроса")
         if length > MAX_BODY_BYTES:
             raise ApiError("Слишком большой запрос", 413)
         if length <= 0:
@@ -861,6 +924,40 @@ class HubHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError):
             raise ApiError("Некорректный JSON")
         return parsed if isinstance(parsed, dict) else {}
+
+    def _drop_download(self, name, *, phone, kind):
+        if not qrdrop.valid_filename(name):
+            raise ApiError("Файл не найден", 404)
+        session = self.server.drop_session
+        target = (qrdrop.INCOMING_DIR if not phone and kind == "incoming" else qrdrop.SHARED_DIR) / name
+        try:
+            with session.lock:
+                if phone and (not self._drop_allowed() or name not in session.files):
+                    raise ApiError("Файл не найден", 404)
+                fileguard.parents(target.parent)
+                details = target.lstat()
+                if not stat.S_ISREG(details.st_mode) or fileguard.is_link(details):
+                    raise ApiError("Файл не найден", 404)
+                stream = target.open("rb")
+        except (OSError, fileguard.GuardError) as error:
+            raise ApiError("Файл не найден", 404) from error
+        with stream:
+            if fileguard.identity(os.fstat(stream.fileno()))[:3] != fileguard.identity(details)[:3]:
+                raise ApiError("Файл не найден", 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(details.st_size))
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name, safe='')}")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            remaining = details.st_size
+            while remaining and (not phone or self._drop_allowed()):
+                chunk = stream.read(min(64 * 1024, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
 
     # -- маршруты --
 
@@ -989,15 +1086,24 @@ class HubHandler(BaseHTTPRequestHandler):
             if path == "/api/renamer/last-run":
                 return self._send_json({"last_run": renamer.last_run()})
             if path == "/api/drop/info":
-                return self._send_json(qrdrop.get_info(self.server.server_port))
+                session = self.server.drop_session
+                data = qrdrop.get_info(self.server.server_port)
+                with session.lock:
+                    data["url"] = session.url(self.server.server_port)
+                    for item in data["shared_files"]:
+                        item["active"] = item["name"] in session.files
+                return self._send_json(data)
             if path == "/api/drop/qr.svg":
+                url = self.server.drop_session.url(self.server.server_port)
+                if not url:
+                    raise ApiError("Сначала начни сессию обмена на ПК", 409)
                 try:
                     from qrcode import make
                     from qrcode.image.svg import SvgPathFillImage
                     from qrcode.image.styles.moduledrawers.svg import SvgPathCircleDrawer
                 except ImportError:
                     return self._send_json({"error": "QR-код недоступен, используй адрес"}, 404)
-                svg = make(qrdrop.get_drop_url(self.server.server_port), image_factory=SvgPathFillImage,
+                svg = make(url, image_factory=SvgPathFillImage,
                            module_drawer=SvgPathCircleDrawer()).to_string()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/svg+xml")
@@ -1006,26 +1112,22 @@ class HubHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(svg)
                 return
-            if path == "/api/drop/latest-text":
-                texts = qrdrop.list_incoming_texts(1)
-                try:
-                    clip_items = store().listing("", 1)
-                    clip_text = clip_items[0]["text"] if clip_items else ""
-                except Exception:
-                    clip_text = ""
-                return self._send_json({
-                    "latest_text": texts[0]["text"] if texts else clip_text,
-                    "clipboard": clip_text,
-                })
-            if path == "/api/drop/download":
+            if path == "/api/drop/phone/info":
+                session = self.server.drop_session
+                with session.lock:
+                    if not self._drop_allowed():
+                        raise ApiError("Сессия обмена закрыта", 401)
+                    data = {
+                        "text": session.text,
+                        "files": [{"name": item["name"], "size": item["size"]}
+                                  for item in qrdrop.list_shared_files() if item["name"] in session.files],
+                    }
+                return self._send_json(data)
+            if path in ("/api/drop/download", "/api/drop/phone/download"):
                 query = parse_qs(parsed.query)
                 name = (query.get("name") or [""])[0]
                 kind = (query.get("type") or ["shared"])[0]
-                folder = qrdrop.INCOMING_DIR if kind == "incoming" else qrdrop.SHARED_DIR
-                target = folder / qrdrop._sanitize_filename(name)
-                if target.is_file():
-                    return self._send_bytes_attachment(target.read_bytes(), target.name)
-                return self._send_json({"error": "Файл не найден"}, 404)
+                return self._drop_download(name, phone=path in self.phone_get, kind=kind)
             if path == "/api/tray/status":
                 return self._send_json(tray.status())
             if path == "/api/dupes/thumb":
@@ -1043,45 +1145,24 @@ class HubHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/drop/upload":
             try:
-                content_type = self.headers.get("Content-Type", "")
-                length = int(self.headers.get("Content-Length") or 0)
-                if length > qrdrop.MAX_FILE_BYTES:
-                    return self._send_json({"error": "Файл слишком большой (максимум 100 МБ)"}, 413)
-
-                if "multipart/form-data" in content_type:
-                    boundary = content_type.split("boundary=")[-1].strip().encode("utf-8")
-                    raw_body = self.rfile.read(length)
-                    parts = raw_body.split(b"--" + boundary)
-                    saved_files = []
-                    for part in parts:
-                        if b'filename="' in part:
-                            headers_part, file_data = part.split(b"\r\n\r\n", 1)
-                            if file_data.endswith(b"\r\n"):
-                                file_data = file_data[:-2]
-                            match = re.search(rb'filename="([^"]+)"', headers_part)
-                            if match:
-                                filename = match.group(1).decode("utf-8", errors="replace")
-                                res = qrdrop.save_incoming_file(filename, file_data)
-                                saved_files.append(res)
-                    if saved_files:
-                        return self._send_json({"saved": saved_files, "ok": True})
-                    return self._send_json({"error": "Файл не найден в форме"}, 400)
-
-                raw_filename = self.headers.get("X-Filename")
-                if raw_filename:
-                    filename = unquote(raw_filename)
-                    data = self.rfile.read(length)
-                    res = qrdrop.save_incoming_file(filename, data)
-                    return self._send_json({"file": res, "ok": True})
-
-                return self._send_json({"error": "Не указан заголовок X-Filename или multipart/form-data"}, 400)
-            except Exception as e:
-                return self._send_json({"error": str(e)}, 500)
+                length = self._drop_length(qrdrop.MAX_FILE_BYTES)
+                filename = self.headers.get("X-Filename", "")
+                if self.headers.get_content_type() != "application/octet-stream" or not filename:
+                    raise ApiError("Ожидался один файл с именем", 415)
+                self.connection.settimeout(10)
+                saved = qrdrop.save_incoming_file(unquote(filename), self.rfile, length, self._drop_allowed)
+                return self._send_json({"file": saved, "ok": True})
+            except (ApiError, qrdrop.TransferError) as error:
+                return self._send_json({"error": str(error)}, error.status)
+            except TimeoutError:
+                return self._send_json({"error": "Время загрузки истекло"}, 408)
+            except (OSError, fileguard.GuardError):
+                return self._send_json({"error": "Не удалось сохранить файл"}, 500)
 
         try:
-            body = self._read_json()
+            body = self._read_json(drop=path in ("/api/drop/send-text", "/api/drop/publish-text"))
             payload = self._dispatch_post(path, body)
-        except ApiError as exc:
+        except (ApiError, qrdrop.TransferError) as exc:
             return self._send_json({"error": str(exc)}, exc.status)
         except (
             fileguard.GuardError,
@@ -1439,14 +1520,41 @@ class HubHandler(BaseHTTPRequestHandler):
             }
             return checksum.generate_password(**opts)
 
-        if path == "/api/drop/send-text":
-            return qrdrop.save_incoming_text(str(body.get("text", "")), str(body.get("source", "phone")))
+        if path == "/api/drop/start":
+            self.server.drop_session.start()
+            return {"ok": True}
 
-        if path == "/api/drop/share-file":
-            return qrdrop.share_file(str(body.get("path", "")))
+        if path == "/api/drop/stop":
+            self.server.drop_session.close()
+            return {"ok": True}
 
-        if path == "/api/drop/unshare-file":
-            return {"ok": qrdrop.unshare_file(str(body.get("name", "")))}
+        if path in ("/api/drop/send-text", "/api/drop/publish-text", "/api/drop/share-file", "/api/drop/unshare-file"):
+            session = self.server.drop_session
+            with session.lock:
+                if path == "/api/drop/unshare-file":
+                    name = str(body.get("name", ""))
+                    session.files.discard(name)
+                    return {"ok": qrdrop.unshare_file(name)}
+                if not session.active():
+                    raise ApiError("Сначала начни сессию обмена на ПК", 409)
+                if path == "/api/drop/share-file":
+                    item = qrdrop.share_file(str(body.get("path", "")))
+                    session.files.add(item["name"])
+                    return item
+                text = body.get("text")
+                try:
+                    text_size = len(text.encode("utf-8")) if isinstance(text, str) else -1
+                except UnicodeEncodeError:
+                    text_size = -1
+                if not 0 <= text_size <= qrdrop.MAX_TEXT_BYTES:
+                    raise ApiError("Некорректный или слишком длинный текст", 400)
+                if path == "/api/drop/publish-text":
+                    session.text = text
+                    return {"ok": True}
+                if not self._drop_allowed():
+                    raise ApiError("Сессия обмена закрыта", 401)
+                qrdrop.save_incoming_text(text)
+                return {"ok": True}
 
         if path == "/api/tray/toggle":
             enabled = bool(body.get("enabled", True))

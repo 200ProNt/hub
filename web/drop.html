@@ -106,18 +106,6 @@
     }
     .btn:active { transform: scale(0.98); }
     .btn.secondary { background: var(--card-soft); color: var(--text); border: 1px solid var(--border); }
-    .file-input-wrapper {
-      position: relative;
-      margin-bottom: 10px;
-    }
-    .file-input-wrapper input[type="file"] {
-      position: absolute;
-      inset: 0;
-      opacity: 0;
-      width: 100%;
-      height: 100%;
-      cursor: pointer;
-    }
     .clip-preview {
       background: var(--card-soft);
       border: 1px solid var(--border);
@@ -183,31 +171,31 @@
     </div>
   </header>
 
-  <!-- Секция 1: Отправка текста на ПК -->
+  <p id="sessionStatus" role="status">Открой действующий QR-код в Hub на ПК.</p>
+  <main id="exchange" hidden>
+  <!-- Отправка текста на ПК -->
   <section class="card">
     <h2 class="card-title">📱 Отправить текст или ссылку на ПК</h2>
     <textarea id="phoneText" placeholder="Введи или вставь текст, заметку или ссылку…"></textarea>
-    <button class="btn" id="sendTextBtn" type="button">Отправить в буфер ПК</button>
+    <button class="btn" id="sendTextBtn" type="button">Отправить в Hub</button>
   </section>
 
-  <!-- Секция 2: Получение из буфера ПК -->
+  <!-- Получение опубликованного текста -->
   <section class="card">
-    <h2 class="card-title">💻 Буфер обмена компьютера</h2>
-    <div class="clip-preview" id="pcClipText">Загрузка данных…</div>
+    <h2 class="card-title">💻 Текст, опубликованный с ПК</h2>
+    <div class="clip-preview" id="publishedTextPreview">Загрузка данных…</div>
     <div style="display: flex; gap: 8px;">
       <button class="btn" id="copyPcBtn" type="button">Скопировать на телефон</button>
-      <button class="btn secondary" id="refreshPcBtn" type="button" style="width: auto; padding: 0 16px;">↻</button>
+      <button class="btn secondary" id="refreshPcBtn" type="button" aria-label="Обновить данные обмена" style="width: auto; padding: 0 16px;">↻</button>
     </div>
   </section>
 
   <!-- Секция 3: Загрузка файлов на ПК -->
   <section class="card">
     <h2 class="card-title">📤 Отправить фото или файл на ПК</h2>
-    <div class="file-input-wrapper">
-      <button class="btn secondary" type="button" id="filePickBtn">Выбрать файлы на телефоне</button>
-      <input type="file" id="phoneFileInput" multiple>
-    </div>
-    <div id="uploadStatus" style="font-size: 12.5px; color: var(--muted); text-align: center;"></div>
+    <button class="btn secondary" type="button" id="filePickBtn">Выбрать файлы на телефоне</button>
+    <input type="file" id="phoneFileInput" multiple hidden>
+    <div id="uploadStatus" role="status" style="font-size: 12.5px; color: var(--muted); text-align: center;"></div>
   </section>
 
   <!-- Секция 4: Файлы с ПК -->
@@ -217,11 +205,36 @@
       <p style="font-size: 13px; color: var(--muted); text-align: center; padding: 10px 0;">На ПК пока нет файлов в раздаче</p>
     </div>
   </section>
+  </main>
 
   <div id="toast" class="toast">Текст отправлен на ПК!</div>
 
   <script>
     const toast = document.getElementById("toast");
+    const sessionStatus = document.getElementById("sessionStatus");
+    const exchange = document.getElementById("exchange");
+    const token = location.hash.slice(1);
+    if (location.hash) history.replaceState(null, "", location.pathname);
+    const validToken = /^[A-Za-z0-9_-]{32}$/.test(token);
+
+    async function request(route, options = {}) {
+      if (!validToken) throw new Error("Открой действующий QR-код в Hub на ПК.");
+      const headers = new Headers(options.headers);
+      headers.set("Authorization", "Bearer " + token);
+      const response = await fetch(route, { ...options, headers, cache: "no-store" });
+      if (response.status === 401) {
+        exchange.hidden = true;
+        sessionStatus.hidden = false;
+        sessionStatus.textContent = "Сессия закрыта. Открой новый QR-код в Hub на ПК.";
+        throw new Error(sessionStatus.textContent);
+      }
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || "Hub не смог выполнить запрос.");
+      }
+      return response;
+    }
+
     function showToast(msg) {
       toast.textContent = msg;
       toast.classList.add("show");
@@ -233,86 +246,114 @@
       const val = document.getElementById("phoneText").value.trim();
       if (!val) return showToast("Введи текст перед отправкой");
       try {
-        const res = await fetch("/api/drop/send-text", {
+        await request("/api/drop/send-text", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: val, source: "phone" })
+          body: JSON.stringify({ text: val })
         });
-        if (res.ok) {
-          showToast("Текст передан в буфер ПК!");
-          document.getElementById("phoneText").value = "";
-        }
+        showToast("Текст передан в Hub!");
+        document.getElementById("phoneText").value = "";
       } catch (e) {
-        showToast("Ошибка связи с компьютером");
+        showToast(e.message);
       }
     });
 
-    // Загрузка буфера ПК
-    async function loadPcClipboard() {
-      try {
-        const res = await fetch("/api/drop/latest-text");
-        const data = await res.json();
-        const text = data.clipboard || data.latest_text || "Буфер обмена пуст";
-        document.getElementById("pcClipText").textContent = text;
-      } catch (e) {
-        document.getElementById("pcClipText").textContent = "Не удалось прочитать буфер ПК";
-      }
-    }
-    document.getElementById("refreshPcBtn").addEventListener("click", loadPcClipboard);
+    let publishedText = "";
+    document.getElementById("refreshPcBtn").addEventListener("click", loadShared);
     document.getElementById("copyPcBtn").addEventListener("click", async () => {
-      const text = document.getElementById("pcClipText").textContent;
-      if (text && text !== "Буфер обмена пуст") {
-        await navigator.clipboard.writeText(text);
-        showToast("Скопировано на смартфон!");
+      if (!publishedText) return;
+      try {
+        await navigator.clipboard.writeText(publishedText);
+        showToast("Скопировано на смартфон");
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById("publishedTextPreview"));
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        showToast("Текст выделен. Выбери «Копировать».");
       }
     });
 
     // Отправка файла
-    document.getElementById("phoneFileInput").addEventListener("change", async (e) => {
-      const files = e.target.files;
+    const fileInput = document.getElementById("phoneFileInput");
+    document.getElementById("filePickBtn").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async () => {
+      const files = [...fileInput.files];
       if (!files.length) return;
       const status = document.getElementById("uploadStatus");
-      status.textContent = "Отправляю " + files.length + " файл(ов)...";
-      const formData = new FormData();
-      for (const f of files) formData.append("files", f, f.name);
+      const pick = document.getElementById("filePickBtn");
+      pick.disabled = true;
+      fileInput.disabled = true;
+      let sent = 0;
       try {
-        const res = await fetch("/api/drop/upload", { method: "POST", body: formData });
-        if (res.ok) {
-          status.textContent = "✓ Файлы успешно переданы на ПК!";
-          showToast("Файлы переданы на ПК!");
-          loadShared();
-        } else {
-          status.textContent = "Ошибка при отправке";
+        for (const file of files) {
+          status.textContent = `Передаю файл ${sent + 1} из ${files.length}…`;
+          await request("/api/drop/upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
+            body: file
+          });
+          sent++;
         }
+        status.textContent = `Передано файлов: ${sent}.`;
       } catch (err) {
-        status.textContent = "Ошибка отправки: " + err.message;
+        status.textContent = `Передано ${sent} из ${files.length}. ${err.message}`;
+      } finally {
+        pick.disabled = false;
+        fileInput.disabled = false;
+        fileInput.value = "";
       }
     });
 
-    // Список файлов с ПК
     async function loadShared() {
       try {
-        const res = await fetch("/api/drop/info");
-        const data = await res.json();
+        const data = await (await request("/api/drop/phone/info")).json();
+        publishedText = data.text;
+        document.getElementById("publishedTextPreview").textContent = publishedText || "На ПК пока не опубликован текст";
+        document.getElementById("copyPcBtn").disabled = !publishedText;
         const list = document.getElementById("sharedFilesList");
-        if (data.shared_files && data.shared_files.length) {
-          list.innerHTML = data.shared_files.map(f => `
-            <div class="file-item">
-              <div class="file-info">
-                <div class="file-name">${f.name}</div>
-                <div class="file-size">${(f.size / 1024 / 1024).toFixed(1)} МБ</div>
-              </div>
-              <a href="${f.url}" download class="download-btn">Скачать</a>
-            </div>
-          `).join("");
-        } else {
-          list.innerHTML = '<p style="font-size: 13px; color: var(--muted); text-align: center; padding: 10px 0;">На ПК пока нет файлов в раздаче</p>';
+        list.replaceChildren();
+        if (!data.files.length) list.textContent = "На ПК пока нет файлов в раздаче";
+        for (const file of data.files) {
+          const item = document.createElement("div");
+          item.className = "file-item";
+          const name = document.createElement("span");
+          name.className = "file-info file-name";
+          name.textContent = file.name;
+          const download = document.createElement("button");
+          download.type = "button";
+          download.className = "download-btn";
+          download.textContent = "Скачать";
+          download.addEventListener("click", async () => {
+            download.disabled = true;
+            try {
+              const query = new URLSearchParams({ name: file.name });
+              const response = await request("/api/drop/phone/download?" + query);
+              const href = URL.createObjectURL(await response.blob());
+              const link = document.createElement("a");
+              link.href = href;
+              link.download = file.name;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(href), 1000);
+            } catch (e) {
+              showToast(e.message);
+            } finally {
+              download.disabled = false;
+            }
+          });
+          item.append(name, download);
+          list.append(item);
         }
-      } catch (e) {}
+        exchange.hidden = false;
+        sessionStatus.hidden = true;
+      } catch (e) {
+        if (exchange.hidden) sessionStatus.textContent = e.message;
+        else showToast(e.message);
+      }
     }
 
-    loadPcClipboard();
-    loadShared();
+    if (validToken) loadShared();
   </script>
 </body>
 </html>

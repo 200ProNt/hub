@@ -72,7 +72,7 @@
             <Grid>
               <Border x:Name="M3State" Background="{TemplateBinding Foreground}" Opacity="0"
                       CornerRadius="{DynamicResource M3.Shape.Field}" IsHitTestVisible="False" />
-              <ToggleButton ClickMode="Press" Focusable="False"
+              <ToggleButton Style="{x:Null}" ClickMode="Press" Focusable="False"
                             IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton"><Border Background="{DynamicResource M3.Transparent}" /></ControlTemplate>

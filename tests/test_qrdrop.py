@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,16 +48,53 @@ class TestQrDrop(unittest.TestCase):
 
     def test_save_incoming_file(self):
         content = b"Binary photo contents"
-        saved = qrdrop.save_incoming_file("my_photo.jpg", content)
+        saved = qrdrop.save_incoming_file("my_photo.jpg", BytesIO(content), len(content), lambda: True)
         self.assertEqual(saved["name"], "my_photo.jpg")
         self.assertEqual(saved["size"], len(content))
 
         # Проверка защиты от перезаписи одинаковых имён
-        saved2 = qrdrop.save_incoming_file("my_photo.jpg", content)
+        saved2 = qrdrop.save_incoming_file("my_photo.jpg", BytesIO(content), len(content), lambda: True)
         self.assertEqual(saved2["name"], "my_photo (1).jpg")
 
         files = qrdrop.list_incoming_files()
         self.assertEqual(len(files), 2)
+
+    def test_interrupted_uploads_leave_no_partial_file(self):
+        for content, active, status in ((b"x", lambda: True, 400), (b"xx", lambda: False, 401)):
+            with self.subTest(status=status), self.assertRaises(qrdrop.TransferError) as caught:
+                qrdrop.save_incoming_file("photo.jpg", BytesIO(content), 2, active)
+            self.assertEqual(caught.exception.status, status)
+            self.assertEqual(list(qrdrop.INCOMING_DIR.iterdir()), [])
+
+    def test_upload_checks_size_storage_and_parallel_capacity(self):
+        folder = qrdrop.INCOMING_DIR
+        folder.mkdir()
+        (folder / "saved.txt").write_bytes(b"abc")
+        for constant, limit, status in (
+            ("MAX_FILE_BYTES", 1, 413),
+            ("MAX_INCOMING_BYTES", 4, 507),
+            ("MAX_INCOMING_FILES", 1, 507),
+        ):
+            with self.subTest(constant=constant), patch.object(qrdrop, constant, limit):
+                with self.assertRaises(qrdrop.TransferError) as caught:
+                    qrdrop.save_incoming_file("new.txt", BytesIO(b"ok"), 2, lambda: True)
+                self.assertEqual(caught.exception.status, status)
+        with qrdrop._upload_lock, self.assertRaises(qrdrop.TransferError) as caught:
+            qrdrop.save_incoming_file("new.txt", BytesIO(b"ok"), 2, lambda: True)
+        self.assertEqual(caught.exception.status, 429)
+        self.assertEqual([item.name for item in folder.iterdir()], ["saved.txt"])
+
+    def test_expired_session_clears_published_content(self):
+        session = qrdrop.Session()
+        with patch.object(qrdrop.time, "monotonic", return_value=100) as clock:
+            session.start()
+            authorization = "Bearer " + session.token
+            session.files.add("document.pdf")
+            session.text = "Shared"
+            self.assertTrue(session.allows(authorization))
+            clock.return_value += qrdrop.SESSION_SECONDS
+            self.assertFalse(session.allows(authorization))
+        self.assertEqual((session.text, session.files), ("", set()))
 
     def test_share_and_unshare_file(self):
         sample = self.patch_dir / "document.pdf"

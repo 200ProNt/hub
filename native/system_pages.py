@@ -116,8 +116,8 @@ def _qr_bitmap(url):
 
 def _qrdrop(page):
     page.text(tr(
-        "Connect your phone and computer to the same Wi-Fi network, then scan the QR code.",
-        "Подключи телефон и компьютер к одной сети Wi-Fi, затем наведи камеру на QR-код.",
+        "On a trusted Wi-Fi network, start a 10-minute session and scan its QR code on your phone.",
+        "В доверенной сети Wi-Fi начни сеанс на 10 минут и отсканируй QR-код телефоном.",
     ), muted=True)
     qr = Image()
     qr.Width = qr.Height = 207
@@ -135,9 +135,12 @@ def _qrdrop(page):
         url = data["url"]
         if url != info["url"]:
             address.Text = url
+            qr.Source = None
+            qr.Visibility = Visibility.Collapsed
             try:
-                qr.Source = _qr_bitmap(url)
-                qr.Visibility = Visibility.Visible
+                if url:
+                    qr.Source = _qr_bitmap(url)
+                    qr.Visibility = Visibility.Visible
             except (ImportError, OSError, ValueError):
                 qr.Visibility = Visibility.Collapsed
                 page.notice(tr(
@@ -161,9 +164,11 @@ def _qrdrop(page):
 
     def open_web():
         if info["url"]:
-            page.open_url(info["url"])
+            page.open_url(page.hub.url + "/drop#" + info["url"].partition("#")[2])
 
     def format_file(item):
+        if "active" in item and not item["active"]:
+            return f"{item['name']}  ·  {tr('Previous session', 'Прошлый сеанс')}"
         return f"{item['name']}  ·  {_size(item['size'])}"
 
     def format_incoming(item):
@@ -219,10 +224,21 @@ def _qrdrop(page):
         if message_body.Text != text:
             message_body.Text = text
 
+    page.actions((tr("Start exchange", "Начать обмен"),
+                  lambda: update("/api/drop/start", {}, tr("Exchange started.", "Обмен открыт.")), True),
+                 (tr("End exchange", "Завершить обмен"),
+                  lambda: update("/api/drop/stop", {}, tr("Exchange ended.", "Обмен закрыт."))))
     page.actions((tr("Copy address", "Скопировать адрес"), copy_address), (tr("Open in browser", "Открыть в браузере"), open_web), (tr(
         "Refresh",
         "Обновить",
     ), refresh))
+    text_to_share = page.field(tr("Text to publish to the phone", "Текст для публикации на телефон"), multiline=True)
+    page.actions((tr("Publish text", "Опубликовать текст"),
+                  lambda: update("/api/drop/publish-text", {"text": text_to_share.Text},
+                                 tr("Text published for this session.", "Текст опубликован для текущего сеанса."))),
+                 (tr("Unpublish text", "Убрать текст"),
+                  lambda: update("/api/drop/publish-text", {"text": ""},
+                                 tr("Text removed.", "Текст убран из обмена."))))
     page.text(tr("Files for your phone", "Файлы для телефона"), size=19)
     share_path = page.file(tr("File to send", "Файл для отправки"))
     shared = page.rows(max_height=130)

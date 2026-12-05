@@ -3,21 +3,74 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import secrets
+import shutil
 import socket
+import stat
+import tempfile
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
-from tools import paths
-
-from tools import fileguard
+from tools import fileguard, paths
 
 DATA_DIR = paths.DATA_DIR
 INCOMING_DIR = DATA_DIR / "incoming"
 SHARED_DIR = DATA_DIR / "shared"
 INCOMING_TEXTS_FILE = DATA_DIR / "incoming_texts.json"
 
-MAX_FILE_BYTES = 100 * 1024 * 1024  # 100 MB per transfer
+MAX_FILE_BYTES = 100 * 1024 * 1024
+MAX_INCOMING_BYTES = 512 * 1024 * 1024
+MAX_INCOMING_FILES = 1000
+MAX_TEXT_BYTES = 64 * 1024
+SESSION_SECONDS = 10 * 60
+UPLOAD_SECONDS = 120
+_upload_lock = threading.Lock()
+_text_lock = threading.Lock()
+
+
+class TransferError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+class Session:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.close()
+
+    def start(self):
+        with self.lock:
+            self.close()
+            self.token = secrets.token_urlsafe(24)
+            self.deadline = time.monotonic() + SESSION_SECONDS
+
+    def close(self):
+        with self.lock:
+            self.token = ""
+            self.deadline = 0
+            self.files = set()
+            self.text = ""
+
+    def active(self):
+        with self.lock:
+            if self.token and time.monotonic() < self.deadline:
+                return True
+            self.close()
+            return False
+
+    def allows(self, authorization):
+        with self.lock:
+            return (self.active() and authorization.isascii() and len(authorization) == 39
+                    and secrets.compare_digest("Bearer " + self.token, authorization))
+
+    def url(self, port):
+        with self.lock:
+            return get_drop_url(port) + "#" + self.token if self.active() else ""
 
 
 def get_local_ip() -> str:
@@ -62,10 +115,20 @@ def qr_png(url: str) -> bytes:
         return data.getvalue()
 
 
-def _sanitize_filename(name: str) -> str:
+def valid_filename(name: str) -> bool:
+    return bool(name and name not in (".", "..") and not re.search(r'[\\/:*?"<>|\x00-\x1f\x7f]', name))
+
+
+def _sanitize_filename(name: str, *, incoming=False) -> str:
     """Очищает имя файла от опасных символов и попыток обхода директорий."""
     basename = Path(name).name
-    cleaned = re.sub(r'[\\/:*?"<>|]+', "_", basename).strip(". ")
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', "_", basename)
+    if incoming:
+        cleaned = cleaned[:110]
+    cleaned = cleaned.strip(". ")
+    if re.fullmatch(r"(?i:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])",
+                    cleaned.partition(".")[0].rstrip()):
+        cleaned = "_" + cleaned
     return cleaned or "file_download"
 
 
@@ -79,17 +142,19 @@ def _load_incoming_texts() -> list[dict]:
 
 
 def _save_incoming_texts(records: list[dict]) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    INCOMING_TEXTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = INCOMING_TEXTS_FILE.with_suffix(".tmp")
     tmp_path.write_text(json.dumps(records[-50:], ensure_ascii=False, indent=2), encoding="utf-8")
     tmp_path.replace(INCOMING_TEXTS_FILE)
 
 
 def save_incoming_text(text: str, source: str = "phone") -> dict:
-    """Сохраняет текст, отправленный со смартфона, и добавляет его в буфер обмена Hub."""
+    """Сохраняет полученный текст в истории QR-Drop."""
     clean_text = str(text or "").strip()
     if not clean_text:
         raise ValueError("Текст не может быть пустым")
+    if len(clean_text.encode("utf-8")) > MAX_TEXT_BYTES:
+        raise TransferError("Сообщение слишком большое", 413)
 
     record = {
         "text": clean_text,
@@ -97,17 +162,10 @@ def save_incoming_text(text: str, source: str = "phone") -> dict:
         "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "timestamp": int(datetime.now().timestamp()),
     }
-    texts = _load_incoming_texts()
-    texts.append(record)
-    _save_incoming_texts(texts)
-
-    # Добавляем в буфер обмена Hub, если доступен
-    try:
-        from tools import clipboard
-        store = clipboard.store()
-        store.add(clean_text, skip_sensitive=False)
-    except Exception:
-        pass
+    with _text_lock:
+        texts = _load_incoming_texts()
+        texts.append(record)
+        _save_incoming_texts(texts)
 
     return record
 
@@ -118,68 +176,94 @@ def list_incoming_texts(limit: int = 20) -> list[dict]:
     return list(reversed(texts))[:limit]
 
 
-def save_incoming_file(raw_name: str, data: bytes) -> dict:
+def save_incoming_file(raw_name, stream, length, active):
     """Сохраняет файл, переданный со смартфона, в папку data/incoming."""
-    if len(data) > MAX_FILE_BYTES:
-        raise ValueError("Файл слишком большой (максимум 100 МБ)")
-
-    INCOMING_DIR.mkdir(parents=True, exist_ok=True)
-    safe_name = _sanitize_filename(raw_name)
-
-    target_path = INCOMING_DIR / safe_name
-    stem = target_path.stem
-    ext = target_path.suffix
-    counter = 1
-    while target_path.exists():
-        target_path = INCOMING_DIR / f"{stem} ({counter}){ext}"
-        counter += 1
-
-    target_path.write_bytes(data)
-    stat = target_path.stat()
-
-    return {
-        "name": target_path.name,
-        "path": str(target_path),
-        "size": stat.st_size,
-        "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    }
+    if not 0 <= length <= MAX_FILE_BYTES:
+        raise TransferError("Файл слишком большой", 413)
+    if not _upload_lock.acquire(blocking=False):
+        raise TransferError("Дождись завершения текущей загрузки", 429)
+    partial = None
+    try:
+        fileguard.parents(INCOMING_DIR.parent)
+        INCOMING_DIR.mkdir(exist_ok=True)
+        fileguard.parents(INCOMING_DIR)
+        total = count = 0
+        with os.scandir(INCOMING_DIR) as entries:
+            for entry in entries:
+                count += 1
+                details = entry.stat(follow_symlinks=False)
+                if stat.S_ISREG(details.st_mode):
+                    total += details.st_size
+                if count >= MAX_INCOMING_FILES or total + length > MAX_INCOMING_BYTES:
+                    raise TransferError("Папка входящих заполнена", 507)
+        if length > MAX_INCOMING_BYTES or length > shutil.disk_usage(INCOMING_DIR).free:
+            raise TransferError("Недостаточно места для загрузки", 507)
+        deadline = time.monotonic() + UPLOAD_SECONDS
+        with tempfile.NamedTemporaryFile(dir=INCOMING_DIR, prefix=".qr-", suffix=".part", delete=False) as staged:
+            partial = Path(staged.name)
+            remaining = length
+            while remaining:
+                if not active():
+                    raise TransferError("Сессия обмена закрыта", 401)
+                if time.monotonic() >= deadline:
+                    raise TransferError("Время загрузки истекло", 408)
+                chunk = stream.read1(min(64 * 1024, remaining))
+                if not chunk:
+                    raise TransferError("Файл получен не полностью")
+                staged.write(chunk)
+                remaining -= len(chunk)
+        if time.monotonic() >= deadline:
+            raise TransferError("Время загрузки истекло", 408)
+        if not active():
+            raise TransferError("Сессия обмена закрыта", 401)
+        fileguard.parents(INCOMING_DIR)
+        filename = Path(_sanitize_filename(raw_name, incoming=True))
+        target = INCOMING_DIR / filename
+        for index in range(MAX_INCOMING_FILES + 1):
+            try:
+                if os.name == "nt":
+                    partial.rename(target)
+                else:
+                    os.link(partial, target)
+                break
+            except FileExistsError:
+                target = INCOMING_DIR / f"{filename.stem} ({index + 1}){filename.suffix}"
+        else:
+            raise TransferError("Не удалось выбрать свободное имя файла", 409)
+        return {"name": target.name, "size": length}
+    finally:
+        try:
+            if partial is not None:
+                partial.unlink(missing_ok=True)
+        finally:
+            _upload_lock.release()
 
 
 def list_incoming_files() -> list[dict]:
     """Возвращает список принятых файлов."""
-    INCOMING_DIR.mkdir(parents=True, exist_ok=True)
-    files = []
-    for f in INCOMING_DIR.iterdir():
-        if f.is_file() and not f.name.startswith("."):
-            try:
-                stat = f.stat()
-                files.append({
-                    "name": f.name,
-                    "path": str(f),
-                    "size": stat.st_size,
-                    "mtime": int(stat.st_mtime),
-                    "url": f"/api/drop/download?name={f.name}&type=incoming",
-                })
-            except OSError:
-                continue
-    files.sort(key=lambda x: x["mtime"], reverse=True)
-    return files
+    return _list_files(INCOMING_DIR, "incoming")
 
 
 def list_shared_files() -> list[dict]:
     """Возвращает список файлов, доступных для скачивания на смартфон."""
-    SHARED_DIR.mkdir(parents=True, exist_ok=True)
+    return _list_files(SHARED_DIR, "shared")
+
+
+def _list_files(folder: Path, kind: str) -> list[dict]:
+    folder.mkdir(parents=True, exist_ok=True)
     files = []
-    for f in SHARED_DIR.iterdir():
-        if f.is_file() and not f.name.startswith("."):
+    for f in folder.iterdir():
+        if not f.name.startswith("."):
             try:
-                stat = f.stat()
+                details = f.lstat()
+                if fileguard.is_link(details) or not stat.S_ISREG(details.st_mode):
+                    continue
                 files.append({
                     "name": f.name,
                     "path": str(f),
-                    "size": stat.st_size,
-                    "mtime": int(stat.st_mtime),
-                    "url": f"/api/drop/download?name={f.name}&type=shared",
+                    "size": details.st_size,
+                    "mtime": int(details.st_mtime),
+                    "url": f"/api/drop/download?name={f.name}&type={kind}",
                 })
             except OSError:
                 continue
@@ -198,7 +282,6 @@ def share_file(file_path: str) -> dict:
 
     dest = SHARED_DIR / _sanitize_filename(src.name)
     # Копируем файл в shared
-    import shutil
     shutil.copy2(src, dest)
     stat = dest.stat()
 
@@ -212,8 +295,9 @@ def share_file(file_path: str) -> dict:
 
 def unshare_file(name: str) -> bool:
     """Убирает файл из раздачи."""
-    safe_name = _sanitize_filename(name)
-    target = SHARED_DIR / safe_name
+    if not valid_filename(name):
+        return False
+    target = SHARED_DIR / name
     if target.is_file():
         target.unlink(missing_ok=True)
         return True

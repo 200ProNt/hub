@@ -12,15 +12,15 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import server
-from tools import clipboard, fileguard, notes
+from tools import clipboard, fileguard, notes, qrdrop
 
 
 class SystemFolderGuardTests(unittest.TestCase):
@@ -171,17 +171,38 @@ class CrashDurabilityTests(unittest.TestCase):
 class LanRouteTests(unittest.TestCase):
     def test_only_phone_routes_can_be_used_from_the_lan(self) -> None:
         handler = object.__new__(server.HubHandler)
-        handler.server = SimpleNamespace(server_port=8770)
+        session = qrdrop.Session()
+        session.start()
+        handler.server = SimpleNamespace(server_port=8770, drop_session=session)
         handler.headers = {"Host": "192.168.1.100:8770"}
         handler.client_address = ("192.168.1.101", 10000)
         handler._send_json = Mock()
         for method, path, allowed in (
             ("GET", "/drop", True),
-            ("GET", "/api/drop/download?name=photo.jpg", True),
-            ("POST", "/api/drop/upload", True),
+            ("GET", "/api/drop/download?name=photo.jpg", False),
+            ("GET", "/api/drop/info", False),
+            ("GET", "/api/drop/phone/info", False),
+            ("GET", "/api/drop/phone/download?name=photo.jpg", False),
+            ("POST", "/api/drop/upload", False),
+            ("POST", "/api/drop/send-text", False),
             ("POST", "/api/drop/share-file", False),
             ("GET", "/", False),
             ("GET", "/api/system/backup", False),
+        ):
+            with self.subTest(method=method, path=path):
+                handler.command, handler.path = method, path
+                self.assertEqual(handler._security_check(), allowed)
+
+        handler.headers["Authorization"] = "Bearer " + session.token
+        for method, path, allowed in (
+            ("GET", "/api/drop/phone/info", True),
+            ("GET", "/api/drop/phone/download", True),
+            ("POST", "/api/drop/upload", True),
+            ("POST", "/api/drop/send-text", True),
+            ("GET", "/api/drop/info", False),
+            ("GET", "/api/drop/download", False),
+            ("GET", "/api/clipboard/items", False),
+            ("POST", "/api/drop/start", False),
         ):
             with self.subTest(method=method, path=path):
                 handler.command, handler.path = method, path
@@ -191,7 +212,7 @@ class LanRouteTests(unittest.TestCase):
 class HttpApiSecurityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), server.HubHandler)
+        cls.server = server.HubServer(("127.0.0.1", 0), server.HubHandler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base_url = f"http://127.0.0.1:{cls.server.server_port}"
@@ -200,6 +221,63 @@ class HttpApiSecurityTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.server.shutdown()
         cls.server.server_close()
+
+    def test_drop_session_exposes_only_explicitly_published_content(self) -> None:
+        def request(path, data=None, headers=None):
+            headers = dict(headers or {})
+            if isinstance(data, dict):
+                data = json.dumps(data).encode()
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(self.base_url + "/api/drop/" + path, data=data, headers=headers)
+            with urllib.request.urlopen(req, timeout=5) as response:
+                return response.read()
+
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            with patch.multiple(qrdrop, INCOMING_DIR=directory / "incoming", SHARED_DIR=directory / "shared",
+                                INCOMING_TEXTS_FILE=directory / "texts.json"):
+                self.addCleanup(self.server.drop_session.close)
+                source = directory / "с телефона.txt"
+                source.write_bytes(b"sample from PC")
+                qrdrop.share_file(str(source))
+                qrdrop.save_incoming_text("Private message history")
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    request("phone/info")
+                self.assertEqual(caught.exception.code, 401)
+
+                request("start", {})
+                token = urlsplit(json.loads(request("info"))["url"]).fragment
+                self.assertTrue(token)
+                auth = {"Authorization": "Bearer " + token}
+                self.assertEqual(json.loads(request("phone/info", headers=auth)), {"text": "", "files": []})
+                route = "phone/download?name=" + quote(source.name)
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    request(route, headers=auth)
+                self.assertEqual(caught.exception.code, 404)
+
+                request("publish-text", {"text": "Явно опубликованный текст"})
+                request("share-file", {"path": str(source)})
+                self.assertEqual(json.loads(request("phone/info", headers=auth)), {
+                    "text": "Явно опубликованный текст",
+                    "files": [{"name": source.name, "size": len(b"sample from PC")}],
+                })
+                self.assertEqual(request(route, headers=auth), b"sample from PC")
+                request("send-text", {"text": "From phone"}, auth)
+                result = json.loads(request("upload", b"sample from phone", {
+                    **auth, "Content-Type": "application/octet-stream", "X-Filename": quote(source.name),
+                }))
+                self.assertEqual(result["file"], {"name": source.name, "size": len(b"sample from phone")})
+                self.assertEqual(request("download?type=incoming&name=" + quote(source.name)), b"sample from phone")
+                self.assertEqual(json.loads(request("info"))["incoming_texts"][0]["text"], "From phone")
+                request("stop", {})
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    request("phone/info", headers=auth)
+                self.assertEqual(caught.exception.code, 401)
+                request("start", {})
+                new_token = urlsplit(json.loads(request("info"))["url"]).fragment
+                self.assertNotEqual(token, new_token)
+                headers = {"Authorization": "Bearer " + new_token}
+                self.assertEqual(json.loads(request("phone/info", headers=headers)), {"text": "", "files": []})
 
     def test_security_headers_present_in_responses(self) -> None:
         req = urllib.request.Request(f"{self.base_url}/api/info")

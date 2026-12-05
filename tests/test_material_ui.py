@@ -6,6 +6,53 @@ from unittest.mock import patch
 
 @unittest.skipUnless(sys.platform == "win32", "WPF requires Windows")
 class MaterialThemeTests(unittest.TestCase):
+    def test_workflow_dropdowns_accept_clicks_across_the_field(self):
+        from native.ui import ApartmentState, HubWindow, Page, Thread, ThreadStart
+        from System.Windows import Rect, Size
+        from System.Windows.Controls import ComboBox
+        from System.Windows.Controls.Primitives import ToggleButton
+        from System.Windows.Media import VisualTreeHelper
+
+        errors = []
+
+        def find_toggle(element):
+            if isinstance(element, ToggleButton):
+                return element
+            for index in range(VisualTreeHelper.GetChildrenCount(element)):
+                toggle = find_toggle(VisualTreeHelper.GetChild(element, index))
+                if toggle is not None:
+                    return toggle
+            return None
+
+        def check():
+            try:
+                state = {"hub-style": "material", "hub-theme": "dark", "hub-motion": "off"}
+                with patch("native.ui.preferences.read", return_value=state), patch.object(Page, "run"):
+                    hub = HubWindow(1, "test", "")
+                    try:
+                        hub.go("automation")
+                        panel = hub.current.panel
+                        panel.Measure(Size(520, 2000))
+                        panel.Arrange(Rect(0, 0, 520, 2000))
+                        choices = [control for row in panel.Children if hasattr(row, "Children")
+                                   for control in row.Children if isinstance(control, ComboBox)]
+                        self.assertEqual(len(choices), 3)
+                        for choice in choices:
+                            toggle = find_toggle(choice)
+                            self.assertIsNotNone(toggle)
+                            self.assertEqual(toggle.RenderSize, choice.RenderSize)
+                    finally:
+                        hub.window.Close()
+            except BaseException as error:
+                errors.append(error)
+
+        thread = Thread(ThreadStart(check))
+        thread.SetApartmentState(ApartmentState.STA)
+        thread.Start()
+        thread.Join()
+        if errors:
+            raise errors[0]
+
     def test_startup_filters_and_confirms_disabling_in_both_themes(self):
         from native.ui import ApartmentState, HubWindow, Page, Thread, ThreadStart
         from System.Windows import RoutedEventArgs, Size
