@@ -2,6 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -12,7 +13,7 @@ class DiskMapUITests(unittest.TestCase):
         from System import TimeSpan
         from System.Windows import Point, RoutedEventArgs, Visibility
         from System.Windows.Automation import AutomationProperties
-        from System.Windows.Controls import Button, Canvas, WrapPanel
+        from System.Windows.Controls import Button, Canvas, ProgressBar, TextBlock, WrapPanel
         from System.Windows.Media import RotateTransform
         from System.Windows.Threading import Dispatcher, DispatcherFrame, DispatcherTimer
         from tools import diskmap
@@ -46,8 +47,11 @@ class DiskMapUITests(unittest.TestCase):
                         done(diskmap.scan(payload["folder"]))
 
                     settings = {"hub-style": "glass", "hub-theme": "dark", "hub-motion": "off", "hub-language": "en"}
-                    with patch("native.ui.preferences.read", return_value=settings), patch.object(Page, "run"), \
-                            patch.object(Page, "run_job", autospec=True, side_effect=run_job):
+                    usage = SimpleNamespace(used=850 * 1024**3, total=1000 * 1024**3, free=150 * 1024**3)
+                    with (patch("native.ui.preferences.read", return_value=settings),
+                          patch.object(Page, "run"),
+                          patch.object(Page, "run_job", autospec=True, side_effect=run_job),
+                          patch.object(diskmap.shutil, "disk_usage", return_value=usage) as disk_usage):
                         hub = HubWindow(1, "test", str(root))
                         try:
                             window = hub.window
@@ -60,6 +64,7 @@ class DiskMapUITests(unittest.TestCase):
                             button = next(control for row in panel.Children if isinstance(row, WrapPanel)
                                           for control in row.Children if AutomationProperties.GetName(control) == "Calculate sizes")
                             chart = next(control for control in panel.Children if isinstance(control, Canvas))
+                            volume_bar = next(control for control in panel.Children if isinstance(control, ProgressBar))
                             self.assertEqual(chart.Visibility, Visibility.Collapsed)
 
                             def calculate():
@@ -69,6 +74,11 @@ class DiskMapUITests(unittest.TestCase):
                                 calculate()
                                 self.assertEqual(chart.Visibility, Visibility.Visible)
                                 self.assertEqual(chart.Children.Count, 2)
+                                self.assertEqual(volume_bar.Value, 85)
+                                self.assertEqual(volume_bar.Visibility, Visibility.Visible)
+                                labels = [control.Text for control in panel.Children if isinstance(control, TextBlock)]
+                                self.assertTrue(any("850 GB used" in text for text in labels))
+                                self.assertTrue(any("File sizes in the chart · 1000 B" in text for text in labels))
                                 clip = chart.Clip
                                 first = clip.Geometry1.Geometry2.Transform
                                 second = clip.Geometry2.Geometry2.Transform
@@ -93,6 +103,11 @@ class DiskMapUITests(unittest.TestCase):
                             calculate()
                             self.assertIsNone(chart.Clip)
                             self.assertEqual(chart.Visibility, Visibility.Visible)
+                            self.assertEqual(chart.Children.Count, 2)
+
+                            disk_usage.side_effect = OSError
+                            calculate()
+                            self.assertEqual(volume_bar.Visibility, Visibility.Collapsed)
                             self.assertEqual(chart.Children.Count, 2)
                         finally:
                             hub.window.Close()

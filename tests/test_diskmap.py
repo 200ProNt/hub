@@ -241,16 +241,27 @@ class DiskMapTestCase(unittest.TestCase):
         self.write("System Volume Information/secret.bin", 80)
         self.write("Windows/system.bin", 100)
         self.write("nested/$Recycle.Bin/deleted.bin", 51)
-        with patch.object(diskmap, "_volume_root", return_value=True):
+        usage = SimpleNamespace(total=1000, used=850, free=150)
+        with (patch.object(diskmap, "_volume_root", return_value=True),
+              patch.object(diskmap.shutil, "disk_usage", return_value=usage) as disk_usage):
             result = diskmap.scan(str(self.root), allow_volume_root=True)
+        disk_usage.assert_called_once_with(self.root.anchor)
         self.assertTrue(result["read_only_root"])
         self.assertEqual(result["total"], 31)
+        self.assertEqual(result["volume_usage"], {"root": self.root.anchor, "total": 1000, "used": 850, "free": 150})
         self.assertEqual(len(result["errors"]), 3)
         with self.assertRaises(diskmap.RemoveError):
             diskmap.remove_file(str(path), "delete", True)
         with self.assertRaises(diskmap.ScanError):
             diskmap.files(self.root.resolve().anchor)
         self.assertTrue(path.is_file())
+
+    def test_folder_scan_keeps_results_when_volume_usage_is_unavailable(self):
+        self.write("note.txt", 7)
+        with patch.object(diskmap.shutil, "disk_usage", side_effect=OSError):
+            result = diskmap.scan(str(self.root))
+        self.assertEqual(result["total"], 7)
+        self.assertNotIn("volume_usage", result)
 
 
 class DiskMapActionsTestCase(unittest.TestCase):

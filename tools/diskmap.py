@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from contextlib import closing
 from dataclasses import dataclass
 import stat
@@ -385,6 +386,12 @@ def _scan_payload(root, protected, started, entries, loose_size, loose_files, co
     }
     if protected is not None:
         payload["read_only_root"] = True
+    try:
+        usage = shutil.disk_usage(root.anchor)
+    except OSError:
+        pass
+    else:
+        payload["volume_usage"] = {"root": root.anchor, "total": usage.total, "used": usage.used, "free": usage.free}
     if control is not None:
         control.check()
         control.report(counters["entries"], counters["files"], counters["bytes"])

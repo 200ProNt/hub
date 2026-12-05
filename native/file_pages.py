@@ -617,8 +617,9 @@ def _disk_chart(canvas, entries, activate, *, animate=False):
 
 def _diskmap(page):
     from threading import Event
-    from System.Windows import HorizontalAlignment, Visibility
-    from System.Windows.Controls import Canvas
+    from System.Windows import HorizontalAlignment, Thickness, Visibility
+    from System.Windows.Automation import AutomationProperties
+    from System.Windows.Controls import Canvas, ProgressBar
     from System.Windows.Input import Key
 
     folder = page.folder(tr("Folder or drive", "Папка или диск"), page.default_folder)
@@ -659,6 +660,12 @@ def _diskmap(page):
     )
     cancel_button = buttons[-1]
     cancel_button.IsEnabled = False
+    volume_text = page.text("")
+    volume_bar = page.add(ProgressBar())
+    volume_bar.Height = 6
+    volume_bar.Margin = Thickness(0, 3, 0, 8)
+    volume_bar.Visibility = Visibility.Collapsed
+    AutomationProperties.SetName(volume_bar, tr("Volume usage according to Windows", "Занятость тома по данным Windows"))
     summary = page.text("", muted=True)
     chart = Canvas()
     chart.Width = 152
@@ -768,9 +775,24 @@ def _diskmap(page):
                 return
             state.update(data=data, files=[], count=0, listing=None, next_offset=None)
             folder.Text = data["folder"]
+            usage = data.get("volume_usage")
+            if usage and usage["total"] > 0:
+                used, total, free = (_size(usage[key]) for key in ("used", "total", "free"))
+                drive = usage["root"].rstrip("\\") or usage["root"]
+                volume_text.Text = tr(f"Volume {drive} · {used} used of {total} · {free} free (Windows)",
+                                      f"Том {drive} · занято {used} из {total} · свободно {free} (по данным Windows)")
+                volume_bar.Value = 100 * usage["used"] / usage["total"]
+                volume_bar.Visibility = Visibility.Visible
+            else:
+                volume_text.Text = tr("Windows volume usage is unavailable.", "Данные Windows о занятости тома недоступны.")
+                volume_bar.Visibility = Visibility.Collapsed
             counts = tr(f"{data['dirs']} folders · {data['files']} files",
                         f"Папок: {data['dirs']} · Файлов: {data['files']}")
-            summary.Text = f"{data['folder']}\n{_size(data['total'])} · {counts}"
+            found = _size(data["total"])
+            summary.Text = tr(f"File sizes in the chart · {found} · {counts}",
+                              f"Размер файлов на диаграмме · {found} · {counts}")
+            if data.get("truncated") or data.get("error_count") or data.get("links"):
+                summary.Text += "\n" + tr("Partial scan. Some entries were skipped.", "Обход неполный. Часть записей пропущена.")
 
             def line(item):
                 ratio = item["size"] / data["total"] if data["total"] else 0

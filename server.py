@@ -48,12 +48,26 @@ DATA_DIR = paths.DATA_DIR
 START_PORT = 8770
 PORT_ATTEMPTS = 30
 MAX_BODY_BYTES = 8 * 1024 * 1024
-VERSION = "1.6.1.4"
+VERSION = "1.6.1.4.1"
 
 # История версий для вкладки «О программе». Новые записи — сверху.
 CHANGELOG = [
     {
         "version": VERSION,
+        "date": "2026-12-05",
+        "title": "Занятость тома в Карте диска",
+        "title_en": "Volume usage in Disk Map",
+        "items": [
+            "Карта диска отдельно показывает занятое и свободное место на всём томе по данным Windows.",
+            "Рядом с диаграммой показан размер найденных файлов. При пропуске записей появляется отметка о неполном обходе.",
+        ],
+        "items_en": [
+            "Disk Map now displays the Windows used and free space figures for the entire volume separately.",
+            "The chart is labeled with the size of the files found, and a partial scan is marked when entries are skipped.",
+        ],
+    },
+    {
+        "version": "1.6.1.4",
         "date": "2026-12-05",
         "title": "Круговая анимация карты диска",
         "title_en": "Clockwise Disk Map reveal",

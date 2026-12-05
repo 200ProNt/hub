@@ -32,6 +32,8 @@ class RustDiskMapTests(unittest.TestCase):
         rust = rust_diskmap.scan(str(self.root), **options)
         python.pop("seconds")
         rust.pop("seconds")
+        python.pop("volume_usage", None)
+        rust.pop("volume_usage", None)
         self.assertEqual(rust, python)
         return rust
 
@@ -176,6 +178,8 @@ class RustDiskMapTests(unittest.TestCase):
             python = diskmap.scan(mounted, allow_volume_root=True)
             result.pop("seconds")
             python.pop("seconds")
+            result.pop("volume_usage", None)
+            python.pop("volume_usage", None)
             self.assertEqual(result, python)
             self.assertEqual((result["total"], result["error_count"], result["read_only_root"]), (5, 1, True))
             with self.assertRaises(diskmap.ScanError):
