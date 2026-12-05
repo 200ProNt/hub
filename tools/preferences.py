@@ -9,10 +9,12 @@ import threading
 from pathlib import Path
 
 from tools import paths
+from tools.registry import NAV_GROUPS
 
 RUST_DISKMAP = "hub-experimental-rust-diskmap"
 UPDATE_CHANNEL = "hub-update-channel"
 GLASS_VALUES = {
+    "window-opacity": (1, 100, 55),
     # Keeps muted text readable on Glass surfaces over both black and white.
     "glass-transparency": (0, 12, 8),
     "glass-rim-width": (0, 6, 2),
@@ -34,6 +36,25 @@ OPTIONS = {
     UPDATE_CHANNEL: {"stable", "beta"},
 }
 _lock = threading.RLock()
+_NAV_GROUP_IDS = {group for group, _, _, _ in NAV_GROUPS}
+_NAV_TOOL_IDS = {tool for _, _, _, tools in NAV_GROUPS for tool in tools}
+
+
+def navigation(settings):
+    source = settings.get("navigation")
+    if not isinstance(source, dict):
+        source = {}
+    state = {}
+    for key in ("removed", "hidden", "pinned", "collapsed"):
+        entries = source.get(key)
+        allowed = _NAV_GROUP_IDS if key == "collapsed" else _NAV_TOOL_IDS
+        state[key] = list(dict.fromkeys(entry for entry in entries if isinstance(entry, str) and entry in allowed)
+                          ) if isinstance(entries, list) else []
+    unavailable = set(state["removed"])
+    state["hidden"] = [tool for tool in state["hidden"] if tool not in unavailable]
+    unavailable.update(state["hidden"])
+    state["pinned"] = [tool for tool in state["pinned"] if tool not in unavailable]
+    return state
 
 
 def glass_value(key, stored):
@@ -78,6 +99,8 @@ def update(values: dict) -> dict:
                 key == "hub-release-seen" and re.fullmatch(r"\d{1,5}(?:\.\d{1,5}){2,4}", value)
             )
         })
+        if isinstance(values.get("navigation"), dict):
+            settings["navigation"] = navigation(values)
         filename = paths.DATA_DIR / "preferences.json"
         temporary = filename.with_suffix(".tmp")
         temporary.write_text(json.dumps(settings), encoding="utf-8")

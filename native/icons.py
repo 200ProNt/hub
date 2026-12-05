@@ -26,4 +26,7 @@ ICONS = {
     "minimize": "M5 12 H19",
     "maximize": "M6 6 H18 V18 H6 Z",
     "close": "M6 6 L18 18 M18 6 L6 18",
+    "pin": "M8 3 H16 V5 L15 6 V11 L18 14 V16 H6 V14 L9 11 V6 L8 5 Z M12 16 V22",
+    "chevron": "M9 5 L16 12 L9 19",
+    "hide": "M3 12 Q12 2 21 12 Q12 22 3 12 M4 4 L20 20",
 }

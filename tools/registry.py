@@ -149,3 +149,10 @@ NATIVE_TOOLS = [
         "icon": "message",
     },
 ]
+NAV_GROUPS = (
+    ("workspace", ("Workspace", "Рабочее"), "home", ("home", "notes", "clipboard", "qrdrop")),
+    ("files", ("Files", "Файлы"), "folder",
+     ("file-search", "backup", "sorter", "renamer", "dupes", "bigfiles", "diskmap", "compare", "images", "media", "checksum", "cleanup")),
+    ("system", ("System", "Система"), "settings", ("trash", "monitor", "startup", "apps", "about")),
+    ("tools", ("Tools", "Инструменты"), "flow", ("developer", "automation", "local-ai")),
+)

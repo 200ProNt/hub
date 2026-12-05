@@ -48,12 +48,28 @@ DATA_DIR = paths.DATA_DIR
 START_PORT = 8770
 PORT_ATTEMPTS = 30
 MAX_BODY_BYTES = 8 * 1024 * 1024
-VERSION = "1.6.1.2"
+VERSION = "1.6.1.3"
 
 # История версий для вкладки «О программе». Новые записи — сверху.
 CHANGELOG = [
     {
         "version": VERSION,
+        "date": "2026-12-05",
+        "title": "Настраиваемое меню и прозрачность окна",
+        "title_en": "Customizable sidebar and window opacity",
+        "items": [
+            "Разделы бокового меню можно закреплять, скрывать, удалять из меню и восстанавливать в настройках.",
+            "Группы разделов сворачиваются по нажатию на заголовок.",
+            "У окна Liquid Glass есть регулировка непрозрачности от 1 до 100%. Блики вокруг поиска и кнопок окна плавно затухают.",
+        ],
+        "items_en": [
+            "Pin, hide, or remove sidebar sections and restore them in Settings.",
+            "Collapse and expand groups by clicking their headings.",
+            "Liquid Glass window opacity ranges from 1 to 100%. Highlights around search and window controls now fade at the edges.",
+        ],
+    },
+    {
+        "version": "1.6.1.2",
         "date": "2026-12-05",
         "title": "Защита QR-Drop и раскрывающиеся списки",
         "title_en": "QR-Drop security and dropdown fixes",

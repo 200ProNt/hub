@@ -15,8 +15,21 @@ from tools.i18n import tr
 
 from .widgets import label, make
 
+BASE_WINDOW_OPACITY = preferences.GLASS_VALUES["window-opacity"][2]
 
-def apply_surfaces(resources, style, settings):
+
+def window_colors(colors, opacity):
+    if opacity == 100:
+        colors["Tint"] = colors["Solid"]
+        return
+    colors["Tint"] = f"#{round(255 * opacity / 100):02X}{colors['Tint'][-6:]}"
+    for key in ("Glass", "Field"):
+        color = colors[key]
+        alpha = int(color[1:3], 16)
+        colors[key] = f"#{round(alpha * min(1, opacity / BASE_WINDOW_OPACITY)):02X}{color[-6:]}"
+
+
+def apply_surfaces(resources, style, settings, window_opacity=100):
     glass = style == "glass"
     width = 1 if glass else 0
     panel, feature, rim = (resources[key] for key in ("Layer", "Feature", "Edge"))
@@ -30,7 +43,7 @@ def apply_surfaces(resources, style, settings):
         base = panel.Color
         if SystemParameters.HighContrast:
             opacity, strength, light = 100, 0, 0
-        alpha = round(opacity * 255 / 100)
+        alpha = round(opacity * 255 / 100 * min(1, window_opacity / BASE_WINDOW_OPACITY))
         fill = Color.FromArgb(alpha, base.R, base.G, base.B)
         cooler = chrome.Color
         chrome = LinearGradientBrush(Color.FromArgb(alpha, cooler.R, cooler.G, cooler.B), fill,
@@ -59,10 +72,11 @@ def apply_surfaces(resources, style, settings):
                            RadiusX=.78, RadiusY=.72)
             ambient.GradientStops.Add(GradientStop(Color.FromArgb(38, accent.R, accent.G, accent.B), 0))
             ambient.GradientStops.Add(GradientStop(Colors.Transparent, 1))
-            caption_light = LinearGradientBrush(Colors.Transparent, Colors.Transparent, Point(0, 1), Point(1, 0))
-            caption_light.GradientStops.Add(GradientStop(Color.FromArgb(98, accent.R, accent.G, accent.B), .36))
-            caption_light.GradientStops.Add(GradientStop(Color.FromArgb(75, 235, 248, 255), .55))
-            caption_light.GradientStops.Add(GradientStop(Color.FromArgb(44, accent.R, accent.G, accent.B), .69))
+            caption_light = make(RadialGradientBrush, Center=Point(.53, .5), GradientOrigin=Point(.57, .41),
+                                 RadiusX=.47, RadiusY=.5)
+            caption_light.GradientStops.Add(GradientStop(Color.FromArgb(73, accent.R, accent.G, accent.B), 0))
+            caption_light.GradientStops.Add(GradientStop(Color.FromArgb(28, 235, 248, 255), .46))
+            caption_light.GradientStops.Add(GradientStop(Colors.Transparent, 1))
 
     resources["GlassPanelFill"] = panel
     resources["GlassFeature"] = feature
@@ -123,8 +137,12 @@ def install_caption_lenses(window):
     add_lenses(window.FindName("GlassSearchBackdrop"), window.FindName("TopBar"))
 
 
+def window_opacity_slider(page, enabled):
+    return glass_slider(page, page.panel, "window-opacity", tr("Window opacity", "Непрозрачность окна"),
+                        enabled=enabled)
+
+
 def glass_sliders(page):
-    hub = page.hub
     page.section(tr("Liquid Glass surfaces", "Панели Liquid Glass"))
     rows = StackPanel()
     panel = make(ContentControl, Content=rows, Padding=Thickness(12, 4, 12, 4), Margin=Thickness(0, 0, 0, 8))
@@ -136,35 +154,44 @@ def glass_sliders(page):
         ("glass-rim-light", tr("Highlight brightness", "Яркость блика"), False),
         ("glass-shadow", tr("Shadow strength", "Сила тени"), False),
     ):
-        low, high, _ = preferences.GLASS_VALUES[key]
-        initial = preferences.glass_value(key, hub.settings.get(key))
-        step = 0.5 if half_steps else 1
-        slider = make(Slider, Minimum=low * step, Maximum=high * step, Value=initial * step,
-                      SmallChange=step, LargeChange=step * 4, TickFrequency=step,
-                      IsSnapToTickEnabled=True, IsMoveToPointEnabled=True, MinWidth=80, MinHeight=24,
-                      IsEnabled=not SystemParameters.HighContrast, VerticalAlignment=VerticalAlignment.Center)
-        AutomationProperties.SetName(slider, title)
-        caption = label(title, 13)
-        caption.VerticalAlignment = VerticalAlignment.Center
-        caption.Margin = Thickness(0, 0, 8, 0)
-        amount = label("", 13, muted=True)
-        amount.VerticalAlignment = VerticalAlignment.Center
-        amount.Margin = Thickness(10, 0, 0, 0)
-        unit = tr(" DIP", " пкс") if half_steps else "%"
-        row = make(Grid, MinHeight=33)
-        for width in (GridLength(1, GridUnitType.Star), GridLength(2, GridUnitType.Star), GridLength(66)):
-            row.ColumnDefinitions.Add(make(ColumnDefinition, Width=width))
-        for column, control in enumerate((caption, slider, amount)):
-            Grid.SetColumn(control, column)
-            row.Children.Add(control)
-        rows.Children.Add(row)
-        amount.Text = f"{slider.Value:g}{unit}"
+        glass_slider(page, rows, key, title, half_steps)
 
-        def changed(sender, _, key=key, step=step, amount=amount, unit=unit):
-            number = f"{round(sender.Value / step)}"
-            amount.Text = f"{sender.Value:g}{unit}"
-            if hub.settings.get(key) != number:
+
+def glass_slider(page, rows, key, title, half_steps=False, *, enabled=True):
+    hub = page.hub
+    low, high, _ = preferences.GLASS_VALUES[key]
+    initial = preferences.glass_value(key, hub.settings.get(key))
+    step = 0.5 if half_steps else 1
+    slider = make(Slider, Minimum=low * step, Maximum=high * step, Value=initial * step,
+                  SmallChange=step, LargeChange=step * 4, TickFrequency=step,
+                  IsSnapToTickEnabled=True, IsMoveToPointEnabled=True, MinWidth=80, MinHeight=24,
+                  IsEnabled=enabled and not SystemParameters.HighContrast, VerticalAlignment=VerticalAlignment.Center)
+    AutomationProperties.SetName(slider, title)
+    caption = label(title, 13)
+    caption.VerticalAlignment = VerticalAlignment.Center
+    caption.Margin = Thickness(0, 0, 8, 0)
+    amount = label("", 13, muted=True)
+    amount.VerticalAlignment = VerticalAlignment.Center
+    amount.Margin = Thickness(10, 0, 0, 0)
+    unit = tr(" DIP", " пкс") if half_steps else "%"
+    row = make(Grid, MinHeight=33)
+    for width in (GridLength(1, GridUnitType.Star), GridLength(2, GridUnitType.Star), GridLength(66)):
+        row.ColumnDefinitions.Add(make(ColumnDefinition, Width=width))
+    for column, control in enumerate((caption, slider, amount)):
+        Grid.SetColumn(control, column)
+        row.Children.Add(control)
+    rows.Children.Add(row)
+    amount.Text = f"{slider.Value:g}{unit}"
+
+    def changed(sender, _):
+        number = f"{round(sender.Value / step)}"
+        amount.Text = f"{sender.Value:g}{unit}"
+        if hub.settings.get(key) != number:
+            if key == "window-opacity":
+                hub.change_settings(**{key: number})
+            else:
                 hub.settings = preferences.update({key: number})
-                apply_surfaces(hub.window.Resources, "glass", hub.settings)
+                apply_surfaces(hub.window.Resources, "glass", hub.settings, hub.window_opacity)
 
-        slider.ValueChanged += changed
+    slider.ValueChanged += changed
+    return slider

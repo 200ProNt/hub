@@ -19,9 +19,9 @@ from System import Action, TimeSpan, Uri
 from System.Media import SystemSounds
 from System.Threading import ApartmentState, Thread, ThreadStart
 from System.Windows import Application, CornerRadius, FontWeights, GridLength, HorizontalAlignment, ShutdownMode
-from System.Windows import Duration, Point, PropertyPath, SystemParameters, TextWrapping, Thickness, VerticalAlignment, Visibility, WindowState
+from System.Windows import Duration, Point, PropertyPath, SystemParameters, TextTrimming, TextWrapping, Thickness, VerticalAlignment, Visibility, WindowState
 from System.Windows.Automation import AutomationProperties
-from System.Windows.Controls import Border, Button, ContentControl, Grid, Image, Orientation, ScrollViewer, StackPanel
+from System.Windows.Controls import Border, Button, ContentControl, Dock, DockPanel, Grid, Image, Orientation, ScrollViewer, StackPanel
 from System.Windows.Controls import TextBlock
 from System.Windows.Data import Binding
 from System.Windows.Input import Key, Keyboard, KeyboardNavigation, KeyboardNavigationMode, ModifierKeys
@@ -37,8 +37,9 @@ from tools.i18n import set_language, tr
 from tools.registry import NATIVE_TOOLS, TOOLS
 
 from .backdrop import acrylic
-from .glass import apply_surfaces, glass_sliders, install_caption_lenses
+from .glass import apply_surfaces, glass_sliders, install_caption_lenses, window_colors, window_opacity_slider
 from .palettes import ACCENTS, GLASS_RADII, palette
+from . import sidebar
 from .widgets import Page, glyph, label, make
 
 TITLES = {item["id"]: item for item in (*TOOLS, *NATIVE_TOOLS)}
@@ -68,12 +69,6 @@ ENGLISH_TITLES = {
     "local-ai": ("Local AI", "Ask an Ollama or LM Studio model on this PC"),
     "about": ("About", "Version, license, and source code"),
 }
-GROUPS = (
-    (("Workspace", "Рабочее"), ("home", "notes", "clipboard", "qrdrop")),
-    (("Files", "Файлы"), ("file-search", "backup", "sorter", "renamer", "dupes", "bigfiles", "diskmap", "compare", "images", "media", "checksum", "cleanup")),
-    (("System", "Система"), ("trash", "monitor", "startup", "apps", "about")),
-    (("Tools", "Инструменты"), ("developer", "automation", "local-ai")),
-)
 ACCENT_NAMES = {
     "graphite": ("Graphite", "Графит"),
     "ocean": ("Steel blue", "Стальной синий"),
@@ -140,7 +135,7 @@ class HubWindow:
         reflection.Background = reflection.Background.Clone()
         rail.MouseMove += self.move_reflection
         rail.MouseLeave += lambda *_: self.hide_reflection()
-        self.go("home")
+        self.go("home" if "home" in self.navigation else "settings")
 
     def dispatch(self, callback):
         if not self.window.Dispatcher.HasShutdownStarted:
@@ -174,9 +169,10 @@ class HubWindow:
         system_accent = f"#{accent.R:02X}{accent.G:02X}{accent.B:02X}"
         chosen_accent = self.settings.get("hub-accent")
         colors = palette(style, theme, chosen_accent, system_accent)
-        clear = style == "glass" and self.settings.get("desktop-glass", "on") == "on"
-        if not acrylic(self.window, clear, dark):
-            colors["Tint"] = colors["Solid"]
+        opacity = preferences.glass_value("window-opacity", self.settings.get("window-opacity"))
+        clear = style == "glass" and self.settings.get("desktop-glass", "on") == "on" and opacity < 100
+        self.window_opacity = opacity if acrylic(self.window, clear, dark) else 100
+        window_colors(colors, self.window_opacity)
         converter = BrushConverter()
         for key, value in colors.items():
             self.window.Resources[key] = converter.ConvertFromString(value)
@@ -197,7 +193,7 @@ class HubWindow:
         )
         for key, value in zip(("ControlRadius", "FieldRadius", "PanelRadius", "RowRadius"), radii):
             self.window.Resources[key] = value
-        apply_surfaces(self.window.Resources, style, self.settings)
+        apply_surfaces(self.window.Resources, style, self.settings, self.window_opacity)
         self.search_button.MinWidth = 248 if material else 0
         self.search_button.Height = 52 if material else 33
         self.search_button.SetResourceReference(
@@ -274,15 +270,17 @@ class HubWindow:
 
     def nav_button(self, name, icon, callback):
         button = self.button(name, callback, "Navigation")
-        button.HorizontalContentAlignment = HorizontalAlignment.Left
-        row = make(StackPanel, Orientation=Orientation.Horizontal)
+        row = DockPanel()
         mark = glyph(icon)
         mark.SetBinding(WpfPath.StrokeProperty, make(Binding, Path=PropertyPath("Foreground"), Source=button))
         mark.VerticalAlignment = VerticalAlignment.Center
+        DockPanel.SetDock(mark, Dock.Left)
         row.Children.Add(mark)
         text = label(name)
         text.SetBinding(TextBlock.ForegroundProperty, make(Binding, Path=PropertyPath("Foreground"), Source=button))
         text.TextWrapping = TextWrapping.NoWrap
+        text.TextTrimming = TextTrimming.CharacterEllipsis
+        text.VerticalAlignment = VerticalAlignment.Center
         text.Margin = Thickness(10, 0, 0, 0)
         row.Children.Add(text)
         self.nav_labels.append(text)
@@ -290,8 +288,7 @@ class HubWindow:
         return button
 
     def build_chrome(self):
-        self.nav_labels.clear()
-        for name in ("Brand", "WindowActions", "Nav", "NavFoot", "TopBar"):
+        for name in ("Brand", "WindowActions", "TopBar"):
             self.widget(name).Children.Clear()
         search_name = tr("Search Hub", "Поиск по Hub")
         self.widget("SearchTitle").Text = search_name
@@ -329,20 +326,7 @@ class HubWindow:
             button.HorizontalContentAlignment = HorizontalAlignment.Center
             self.widget("WindowActions").Children.Add(button)
 
-        nav = self.widget("Nav")
-        for heading, tool_ids in GROUPS:
-            name = label(tr(*heading), 11, True)
-            name.Margin = Thickness(9, 9, 0, 4)
-            self.nav_labels.append(name)
-            nav.Children.Add(name)
-            for tool_id in tool_ids:
-                tool = TITLES[tool_id]
-                button = self.nav_button(tool_title(tool_id)[0], tool["icon"], lambda target=tool_id: self.go(target))
-                self.navigation[tool_id] = button
-                nav.Children.Add(button)
-        settings = self.nav_button(tr("Settings", "Настройки"), "settings", lambda: self.go("settings"))
-        self.navigation["settings"] = settings
-        self.widget("NavFoot").Children.Add(settings)
+        sidebar.build(self, TITLES, tool_title)
 
         search = self.search_button = self.button(search_name, self.open_search, "Search")
         AutomationProperties.SetAcceleratorKey(search, "Ctrl+K")
@@ -363,12 +347,17 @@ class HubWindow:
         self.widget("NavColumn").Width = GridLength((80 if material else 64) if compact else (252 if material else 215))
         for caption in self.nav_labels:
             caption.Visibility = Visibility.Collapsed if compact else Visibility.Visible
-        for button in self.navigation.values():
-            button.HorizontalContentAlignment = HorizontalAlignment.Center if compact else HorizontalAlignment.Left
+        for route, button in self.navigation.items():
+            button.HorizontalContentAlignment = HorizontalAlignment.Center if compact else HorizontalAlignment.Stretch
             inset = 4 if compact else (16 if material else 9)
             button.MinHeight = 48 if material else 33
-            button.Padding = Thickness(inset, 5, inset, 5)
+            button.Padding = Thickness(inset, 5, inset + (22 if not compact and route != "settings" else 0), 5)
             button.Margin = Thickness(0, 1, 0, 1) if material else Thickness(0)
+            if route != "settings":
+                pin = button.Parent.Children[1]
+                pin.Width = 18 if compact else 22
+                pin.Height = 16 if compact else 22
+                pin.VerticalAlignment = VerticalAlignment.Top if compact else VerticalAlignment.Center
 
     def maximize(self):
         self.window.WindowState = WindowState.Normal if self.window.WindowState == WindowState.Maximized else WindowState.Maximized
@@ -664,10 +653,14 @@ class HubWindow:
             if self.widget("Overlay").Visibility != Visibility.Visible or query != self.widget("SearchInput").Text.strip():
                 return
             matches = {tool["id"] for tool in data.get("tools", [])}
+            removed = set(preferences.navigation(self.settings)["removed"])
             rows = [(route, *tool_title(route)) for route in TITLES
-                    if route in matches or query.casefold() in " ".join(tool_title(route)).casefold()]
-            rows.extend(("notes", item["title"], item["snippet"]) for item in data.get("notes", []))
-            rows.extend(("clipboard", tr("Clipboard entry", "В буфере"), item["snippet"]) for item in data.get("clipboard", []))
+                    if route not in removed and
+                    (route in matches or query.casefold() in " ".join(tool_title(route)).casefold())]
+            if "notes" not in removed:
+                rows.extend(("notes", item["title"], item["snippet"]) for item in data.get("notes", []))
+            if "clipboard" not in removed:
+                rows.extend(("clipboard", tr("Clipboard entry", "В буфере"), item["snippet"]) for item in data.get("clipboard", []))
             if query.casefold() in "settings appearance theme language windows настройки тема язык прозрачность":
                 rows.append(("settings", tr("Settings", "Настройки"), tr("Appearance and language", "Внешний вид и язык")))
             self.search_items = rows
@@ -718,6 +711,9 @@ class HubWindow:
                              previews=swatches)
         glass = page.check(tr("Translucent window", "Просвечивание через окно"), self.settings.get("desktop-glass", "on") == "on")
         if preset.SelectedIndex == 0:
+            opacity_slider = window_opacity_slider(page, bool(glass.IsChecked))
+            glass.Checked += lambda *_: setattr(opacity_slider, "IsEnabled", not SystemParameters.HighContrast)
+            glass.Unchecked += lambda *_: setattr(opacity_slider, "IsEnabled", False)
             glass_sliders(page)
         motion = page.check(tr("Smooth transitions", "Плавные переходы"), self.settings.get("hub-motion", "on") == "on")
         sound = page.check(tr("Play sound when saving a note", "Звук при сохранении заметки"), self.settings.get("hub-sound", "on") == "on")
@@ -793,6 +789,7 @@ class HubWindow:
         from .update_ui import mount
         mount(page)
         page.actions((tr("What's new in this version", "Что нового в этой версии"), self.show_release))
+        sidebar.mount_recovery(page, TITLES, tool_title)
 
     def import_settings(self, page):
         import json

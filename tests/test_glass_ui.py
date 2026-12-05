@@ -9,6 +9,7 @@ class GlassThemeTests(unittest.TestCase):
         from native.ui import ApartmentState, HubWindow, Page, Thread, ThreadStart
         from native.palettes import ACCENTS
         from System.Windows import DependencyObject, LogicalTreeHelper
+        from System.Windows.Automation import AutomationProperties
         from System.Windows.Controls import Slider
 
         def find_sliders(element):
@@ -46,7 +47,11 @@ class GlassThemeTests(unittest.TestCase):
                     try:
                         hub.go("settings")
                         sliders = list(find_sliders(hub.current.panel))
-                        self.assertEqual(len(sliders), 4)
+                        self.assertEqual(len(sliders), 5)
+                        window = next(slider for slider in sliders
+                                      if AutomationProperties.GetName(slider) == "Window opacity")
+                        self.assertFalse(window.IsEnabled)
+                        sliders.remove(window)
                         calls_before = acrylic.call_count
                         for slider, value in zip(sliders, (sliders[0].Maximum, 2.5, 85, 49)):
                             slider.Value = value
