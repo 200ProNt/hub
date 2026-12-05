@@ -209,6 +209,21 @@ class HttpApiSecurityTests(unittest.TestCase):
             self.assertEqual(headers.get("X-Frame-Options"), "DENY")
             self.assertIn("default-src 'self'", headers.get("Content-Security-Policy", ""))
 
+    def test_the_server_only_serves_the_windows_companion_pages(self) -> None:
+        for path in ("/", "/index.html", "/app.js", "/desktop-state.js"):
+            with self.subTest(path=path):
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(f"{self.base_url}{path}")
+                self.assertEqual(caught.exception.code, 404)
+
+        for path, content_type in (
+            ("/drop", "text/html"),
+            ("/transfer.html", "text/html"),
+            ("/transfer.js", "application/javascript"),
+        ):
+            with self.subTest(path=path), urllib.request.urlopen(f"{self.base_url}{path}") as response:
+                self.assertEqual(response.headers.get_content_type(), content_type)
+
     def test_dns_rebinding_host_header_blocked(self) -> None:
         req = urllib.request.Request(
             f"{self.base_url}/api/info",

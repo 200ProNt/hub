@@ -1,4 +1,4 @@
-"""Окно Hub для Windows. Инструменты и HTTP API остаются общими."""
+"""Окно Hub для Windows и запуск локального API."""
 
 import argparse
 import ctypes
@@ -67,7 +67,6 @@ def run(background, activate_event, kernel):
         listener.start()
 
     http.desktop = True
-    http.native_shell = True
     http.close_window = lambda: None
     http.apply_theme = lambda _: None
     http.daemon_threads = True

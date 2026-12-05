@@ -19,14 +19,17 @@ from System import Action, TimeSpan, Uri
 from System.Media import SystemSounds
 from System.Threading import ApartmentState, Thread, ThreadStart
 from System.Windows import Application, CornerRadius, FontWeights, GridLength, HorizontalAlignment, ShutdownMode
-from System.Windows import Duration, Point, SystemParameters, TextWrapping, Thickness, VerticalAlignment, Visibility, WindowState
+from System.Windows import Duration, Point, PropertyPath, SystemParameters, TextWrapping, Thickness, VerticalAlignment, Visibility, WindowState
 from System.Windows.Automation import AutomationProperties
-from System.Windows.Controls import Border, Button, Grid, Image, Orientation, ScrollViewer, StackPanel
+from System.Windows.Controls import Border, Button, ContentControl, Grid, Image, Orientation, ScrollViewer, StackPanel
+from System.Windows.Controls import TextBlock
+from System.Windows.Data import Binding
 from System.Windows.Input import Key, Keyboard, KeyboardNavigation, KeyboardNavigationMode, ModifierKeys
 from System.Windows.Markup import XamlReader
-from System.Windows.Media import BrushConverter, ColorConverter, GradientStop, ImageBrush, LinearGradientBrush, RotateTransform, ScaleTransform, TranslateTransform
+from System.Windows.Media import BrushConverter, ImageBrush, RotateTransform, ScaleTransform, TranslateTransform
 from System.Windows.Media.Animation import CubicEase, DoubleAnimation, EasingMode, FillBehavior
 from System.Windows.Media.Imaging import BitmapFrame
+from System.Windows.Shapes import Path as WpfPath
 from System.Windows.Threading import DispatcherTimer
 
 from tools import paths, preferences, tray
@@ -34,7 +37,8 @@ from tools.i18n import set_language, tr
 from tools.registry import NATIVE_TOOLS, TOOLS
 
 from .backdrop import acrylic
-from .palettes import ACCENTS, RADII, palette
+from .glass import apply_surfaces, glass_sliders, install_caption_lenses
+from .palettes import ACCENTS, GLASS_RADII, palette
 from .widgets import Page, glyph, label, make
 
 TITLES = {item["id"]: item for item in (*TOOLS, *NATIVE_TOOLS)}
@@ -110,10 +114,16 @@ class HubWindow:
         self.search_timer.Tick += self.refresh_search
         self.window.Icon = BitmapFrame.Create(Uri(paths.ICON.as_uri()))
         self.material_controls = None
-        for name in ("Control", "Primary", "Navigation"):
-            self.window.Resources["Active" + name] = self.window.FindResource(name)
+        for name, source in (
+            ("Control", "Control"), ("Primary", "Primary"), ("Navigation", "Navigation"),
+            ("Search", "Control"), ("Text", "Control"), ("Tonal", "Control"),
+            ("Card", "GlassPanel"), ("Rail", "GlassPanel"), ("Dialog", "GlassPanel"),
+            ("DialogTitle", "GlassDialogTitle"), ("DialogHint", "GlassDialogHint"),
+        ):
+            self.window.Resources["Active" + name] = self.window.FindResource(source)
         self.build_chrome()
         self.apply_theme()
+        install_caption_lenses(self.window)
         self.theme_timer = make(DispatcherTimer, Interval=TimeSpan.FromSeconds(2))
         self.theme_timer.Tick += self.refresh_system_theme
         self.theme_timer.Start()
@@ -153,7 +163,7 @@ class HubWindow:
             set_language(language)
             self.build_chrome()
         style = self.settings.get("hub-style", "glass")
-        if style not in RADII:
+        if style not in ("glass", "material"):
             style = "glass"
         theme = self.settings.get("hub-theme")
         if theme not in ("dark", "light"):
@@ -161,42 +171,42 @@ class HubWindow:
         self.theme = theme
         dark = theme == "dark"
         accent = SystemParameters.WindowGlassColor
-        colors = palette(style, theme, self.settings.get("hub-accent"), f"#{accent.R:02X}{accent.G:02X}{accent.B:02X}")
+        system_accent = f"#{accent.R:02X}{accent.G:02X}{accent.B:02X}"
+        chosen_accent = self.settings.get("hub-accent")
+        colors = palette(style, theme, chosen_accent, system_accent)
         clear = style == "glass" and self.settings.get("desktop-glass", "on") == "on"
         if not acrylic(self.window, clear, dark):
             colors["Tint"] = colors["Solid"]
         converter = BrushConverter()
         for key, value in colors.items():
             self.window.Resources[key] = converter.ConvertFromString(value)
-        accented = self.settings.get("hub-accent") in ACCENTS
+        self.window.Resources["SearchShortcutInk"] = self.window.Resources["Ink" if style == "material" else "Muted"]
+        accented = chosen_accent in ACCENTS
         self.logo.Visibility = Visibility.Collapsed if accented else Visibility.Visible
         self.accent_logo.Visibility = Visibility.Visible if accented else Visibility.Collapsed
-        for key, value in zip(("ControlRadius", "FieldRadius", "PanelRadius", "RowRadius"), RADII[style]):
-            self.window.Resources[key] = CornerRadius(value)
-        edge = self.window.Resources["Edge"]
-        chrome = self.window.Resources["Glass"]
-        rim = edge
-        if style == "glass":
-            rim = LinearGradientBrush(ColorConverter.ConvertFromString("#C8FFFFFF"), edge.Color, 125)
-            rim.GradientStops.Add(GradientStop(ColorConverter.ConvertFromString("#227D93AB"), .53))
-            chrome = LinearGradientBrush(self.window.Resources["Selected"].Color, chrome.Color, 124)
-            chrome.GradientStops.Add(GradientStop(self.window.Resources["Glass"].Color, .34))
-        self.window.Resources["ChromeFill"] = chrome
-        self.window.Resources["GlassRim"] = rim
-        self.window.Resources["PanelStroke"] = Thickness(0 if style == "material" else 1)
         material = style == "material"
         if material and self.material_controls is None:
             from .material_controls import MaterialControls
             self.material_controls = MaterialControls(self.window)
         if self.material_controls is not None:
-            self.material_controls.apply(material, dark, self.motion_enabled())
+            self.material_controls.apply(material, dark, self.motion_enabled(), chosen_accent, system_accent)
+        radii = (
+            tuple(self.window.FindResource("M3.Shape." + role)
+                  for role in ("Small", "ExtraSmall", "Medium", "ExtraSmall"))
+            if material else tuple(CornerRadius(value) for value in GLASS_RADII)
+        )
+        for key, value in zip(("ControlRadius", "FieldRadius", "PanelRadius", "RowRadius"), radii):
+            self.window.Resources[key] = value
+        apply_surfaces(self.window.Resources, style, self.settings)
         self.search_button.MinWidth = 248 if material else 0
         self.search_button.Height = 52 if material else 33
-        self.search_button.SetResourceReference(Button.BackgroundProperty, "Field" if material else "Glass")
+        self.search_button.SetResourceReference(
+            Button.BackgroundProperty, "M3.Color.surfaceContainerHigh" if material else "Glass")
         self.search_button.BorderThickness = Thickness(0 if material else 1)
         self.search_button.HorizontalContentAlignment = HorizontalAlignment.Left
         self.widget("Scroller").Padding = Thickness(16, 8, 16, 12) if material else Thickness(5, 2, 10, 5)
         self.resize()
+        self.select_navigation()
         self.hide_reflection()
         if relabel and self.active:
             self.go(self.active)
@@ -240,7 +250,7 @@ class HubWindow:
             button.Content = glyph(icon)
         else:
             text = label(title)
-            text.SetResourceReference(type(text).ForegroundProperty, "AccentInk" if style == "Primary" else "Ink")
+            text.SetBinding(TextBlock.ForegroundProperty, make(Binding, Path=PropertyPath("Foreground"), Source=button))
             button.Content = text
 
         def clicked(*_):
@@ -267,9 +277,11 @@ class HubWindow:
         button.HorizontalContentAlignment = HorizontalAlignment.Left
         row = make(StackPanel, Orientation=Orientation.Horizontal)
         mark = glyph(icon)
+        mark.SetBinding(WpfPath.StrokeProperty, make(Binding, Path=PropertyPath("Foreground"), Source=button))
         mark.VerticalAlignment = VerticalAlignment.Center
         row.Children.Add(mark)
         text = label(name)
+        text.SetBinding(TextBlock.ForegroundProperty, make(Binding, Path=PropertyPath("Foreground"), Source=button))
         text.TextWrapping = TextWrapping.NoWrap
         text.Margin = Thickness(10, 0, 0, 0)
         row.Children.Add(text)
@@ -332,14 +344,16 @@ class HubWindow:
         self.navigation["settings"] = settings
         self.widget("NavFoot").Children.Add(settings)
 
-        search = self.search_button = self.button(search_name, self.open_search)
+        search = self.search_button = self.button(search_name, self.open_search, "Search")
         AutomationProperties.SetAcceleratorKey(search, "Ctrl+K")
         row = make(StackPanel, Orientation=Orientation.Horizontal)
         row.Children.Add(glyph("search", 16))
         text = label(search_name)
         text.Margin = Thickness(8, 0, 14, 0)
         row.Children.Add(text)
-        row.Children.Add(label("Ctrl+K", 12, True))
+        shortcut = label("Ctrl+K", 12, True)
+        shortcut.SetResourceReference(TextBlock.ForegroundProperty, "SearchShortcutInk")
+        row.Children.Add(shortcut)
         search.Content = row
         self.widget("TopBar").Children.Add(search)
 
@@ -413,6 +427,8 @@ class HubWindow:
             element.RenderTransformOrigin = Point(.5, .5 if kind == "press" else 0)
             element.RenderTransform = scale
             size, duration = (.975, 155) if kind == "press" else (.965, 260)
+            if kind == "sheet" and self.settings.get("hub-style") == "material":
+                duration = 200
             self._transition(scale, ScaleTransform.ScaleXProperty, size, 1, duration)
             self._transition(scale, ScaleTransform.ScaleYProperty, size, 1, duration)
             if kind == "press":
@@ -451,12 +467,11 @@ class HubWindow:
         self.release_focus = Keyboard.FocusedElement
         overlay = self.release_overlay = Grid()
         overlay.SetResourceReference(Grid.BackgroundProperty, "Scrim")
-        card = make(Border, BorderThickness=Thickness(1), Padding=Thickness(23, 19, 23, 21),
+        card = make(ContentControl, Padding=Thickness(23, 19, 23, 21),
                     Margin=Thickness(14, 49, 14, 15), MaxWidth=560,
                     HorizontalAlignment=HorizontalAlignment.Stretch, VerticalAlignment=VerticalAlignment.Center)
-        card.SetResourceReference(Border.BackgroundProperty, "Layer")
-        card.SetResourceReference(Border.BorderBrushProperty, "GlassRim")
-        card.SetResourceReference(Border.CornerRadiusProperty, "PanelRadius")
+        card.SetResourceReference(ContentControl.StyleProperty, "ActiveDialog")
+        card.SetResourceReference(ContentControl.BorderThicknessProperty, "DialogStroke")
         KeyboardNavigation.SetTabNavigation(card, KeyboardNavigationMode.Cycle)
         content = StackPanel()
         header = label(tr(f"What's new in Hub {self.version}", f"Что нового в Hub {self.version}"), 24)
@@ -474,7 +489,7 @@ class HubWindow:
         done.HorizontalAlignment = HorizontalAlignment.Right
         done.Margin = Thickness(0, 12, 0, 0)
         content.Children.Add(done)
-        card.Child = make(ScrollViewer, Content=content)
+        card.Content = make(ScrollViewer, Content=content)
         overlay.Children.Add(card)
         self.widget("Shell").IsEnabled = False
         self.window.Content.Children.Add(overlay)
@@ -492,6 +507,18 @@ class HubWindow:
         if self.release_focus is not None:
             Keyboard.Focus(self.release_focus)
 
+    def select_navigation(self):
+        material = self.settings.get("hub-style") == "material"
+        for key, button in self.navigation.items():
+            selected = key == self.active
+            button.Tag = "M3.Selected" if material and selected else None
+            if selected and not material:
+                button.SetResourceReference(Button.BackgroundProperty, "Selected")
+                button.SetResourceReference(Button.BorderBrushProperty, "Edge")
+            else:
+                button.ClearValue(Button.BackgroundProperty)
+                button.ClearValue(Button.BorderBrushProperty)
+
     def go(self, target, query=""):
         if target not in TITLES and target != "settings":
             return
@@ -499,14 +526,7 @@ class HubWindow:
             for callback in self.current.leave:
                 callback()
         self.active = target
-        for key, button in self.navigation.items():
-            token = "Selected" if key == target else "Transparent"
-            if token == "Selected":
-                button.SetResourceReference(Button.BackgroundProperty, token)
-                button.SetResourceReference(Button.BorderBrushProperty, "Edge")
-            else:
-                button.ClearValue(Button.BackgroundProperty)
-                button.ClearValue(Button.BorderBrushProperty)
+        self.select_navigation()
         self.notice("")
         page = self.current = Page(self)
         host = self.widget("ContentPanel")
@@ -520,8 +540,8 @@ class HubWindow:
             title, hint = tool_title(target)
         heading = label(title, 31)
         if self.settings.get("hub-style") == "material":
-            heading.FontSize = 36
-            heading.FontWeight = FontWeights.Normal
+            heading.ClearValue(TextBlock.FontSizeProperty)
+            heading.SetResourceReference(TextBlock.StyleProperty, "M3.Headline")
         else:
             heading.FontWeight = FontWeights.SemiBold
         heading.Margin = Thickness(0, 0, 0, 3)
@@ -697,6 +717,8 @@ class HubWindow:
                              accent_values.index(current_accent) if current_accent in accent_values else 0,
                              previews=swatches)
         glass = page.check(tr("Translucent window", "Просвечивание через окно"), self.settings.get("desktop-glass", "on") == "on")
+        if preset.SelectedIndex == 0:
+            glass_sliders(page)
         motion = page.check(tr("Smooth transitions", "Плавные переходы"), self.settings.get("hub-motion", "on") == "on")
         sound = page.check(tr("Play sound when saving a note", "Звук при сохранении заметки"), self.settings.get("hub-sound", "on") == "on")
         glass.IsEnabled = preset.SelectedIndex == 0
@@ -719,7 +741,6 @@ class HubWindow:
                 self.change_settings(**{setting: "on" if sender.IsChecked else "off"})
             control.Checked += changed
             control.Unchecked += changed
-
         page.section(tr("Experiments", "Эксперименты"))
         rust = page.check(tr("Rust Core for Disk Map (experimental)", "Rust Core для карты диска (эксперимент)"),
                           self.settings.get(preferences.RUST_DISKMAP) == "on")

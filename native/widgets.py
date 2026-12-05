@@ -8,11 +8,12 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from Microsoft.Win32 import OpenFileDialog, SaveFileDialog
 from System.Windows import Clipboard, FontWeights, GridLength, MessageBox, MessageBoxButton, MessageBoxImage, MessageBoxResult
-from System.Windows import TextWrapping, Thickness, VerticalAlignment
+from System.Windows import TextWrapping, Thickness, UIElement, VerticalAlignment
 from System.Windows.Automation import AutomationProperties
 from System.Windows.Controls import Border, Button, CheckBox, ColumnDefinition, ComboBox, DockPanel, Dock, Grid, ListBox, ListBoxItem
 from System.Windows.Controls import ComboBoxItem
 from System.Windows.Controls import Orientation, SelectionMode, StackPanel, TextBlock, TextBox, WrapPanel
+from System.Windows.Data import Binding
 from System.Windows.Media import Geometry, PenLineCap, PenLineJoin, Stretch
 from System.Windows.Shapes import Path
 from System.Windows.Forms import DialogResult, FolderBrowserDialog
@@ -63,8 +64,12 @@ class Page:
 
     def section(self, heading):
         material = self.hub.settings.get("hub-style") == "material"
-        title = label(heading, 22 if material else 17)
-        title.FontWeight = FontWeights.Normal if material else FontWeights.SemiBold
+        title = label(heading, 17)
+        if material:
+            title.ClearValue(TextBlock.FontSizeProperty)
+            title.SetResourceReference(TextBlock.StyleProperty, "M3.Title")
+        else:
+            title.FontWeight = FontWeights.SemiBold
         title.Margin = Thickness(0, 10, 0, 7)
         return self.add(title)
 
@@ -153,12 +158,17 @@ class Page:
         check = make(CheckBox, Content=title, IsChecked=bool(checked))
         if self.hub.active == "settings" and self.hub.settings.get("hub-style") == "material":
             check.Content = None
-            check.Style = self.hub.material_controls.dictionary["MaterialDesignSwitchToggleButton"]
+            check.Style = self.hub.material_controls.switch
             AutomationProperties.SetName(check, title)
             row = make(DockPanel, Margin=Thickness(4, 4, 8, 4), MinHeight=44)
             DockPanel.SetDock(check, Dock.Right)
             row.Children.Add(check)
-            caption = label(title, 16)
+            caption = label(title)
+            caption.ClearValue(TextBlock.FontSizeProperty)
+            caption.SetResourceReference(TextBlock.StyleProperty, "M3.SwitchCaption")
+            enabled = Binding("IsEnabled")
+            enabled.Source = check
+            caption.SetBinding(UIElement.IsEnabledProperty, enabled)
             caption.VerticalAlignment = VerticalAlignment.Center
 
             def toggle(*_):
@@ -320,6 +330,8 @@ class Page:
             self.hub.notice(text)
 
     def confirm(self, title, body):
+        if self.hub.settings.get("hub-style") == "material":
+            return self.hub.material_controls.confirm(title, body)
         return MessageBox.Show(self.window, body, title, MessageBoxButton.YesNo,
                                MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes
 

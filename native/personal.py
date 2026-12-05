@@ -6,7 +6,7 @@ from System import DateTime, TimeSpan
 from System.Globalization import CultureInfo
 from System.Windows import FontWeights, GridLength, Thickness, VerticalAlignment, Visibility
 from System.Windows.Automation import AutomationProperties
-from System.Windows.Controls import Border, ColumnDefinition, Dock, DockPanel, Grid, ProgressBar, RowDefinition, StackPanel
+from System.Windows.Controls import Border, ColumnDefinition, ContentControl, Dock, DockPanel, Grid, ProgressBar, RowDefinition, StackPanel
 from System.Windows.Input import Key, Keyboard, ModifierKeys
 from System.Windows.Threading import DispatcherTimer
 
@@ -34,11 +34,10 @@ def listen(page, field, changed):
 def card(page, title, icon, build, featured=False):
     parent = page.panel
     inner = StackPanel()
-    surface = make(Border, Padding=Thickness(18, 16, 18, 15), Child=inner)
-    surface.SetResourceReference(Border.CornerRadiusProperty, "PanelRadius")
-    surface.SetResourceReference(Border.BorderThicknessProperty, "PanelStroke")
-    surface.SetResourceReference(Border.BackgroundProperty, "Feature" if featured else "Layer")
-    surface.SetResourceReference(Border.BorderBrushProperty, "Edge")
+    surface = make(ContentControl, Padding=Thickness(18, 16, 18, 15), Content=inner)
+    surface.SetResourceReference(ContentControl.StyleProperty, "ActiveCard")
+    if featured:
+        surface.SetResourceReference(ContentControl.BackgroundProperty, "GlassFeature")
     header = make(DockPanel, Margin=Thickness(0, 0, 0, 12))
     badge = make(Border, Width=34, Height=34, Margin=Thickness(0, 0, 10, 0),
                  Child=glyph(icon, 18, "AccentInk"))

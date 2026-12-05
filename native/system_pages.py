@@ -10,7 +10,7 @@ from System.Windows import HorizontalAlignment, MessageBox, Point, Thickness, Vi
 from System.Windows import FontWeights, GridLength, TextAlignment, TextTrimming, TextWrapping
 from System.Windows.Automation import AutomationProperties
 from System.Windows.Controls import Image, ProgressBar, ScrollBarVisibility, StackPanel, TextBlock
-from System.Windows.Controls import Border, ColumnDefinition, Grid, ListBoxItem
+from System.Windows.Controls import ColumnDefinition, ContentControl, Grid, ListBoxItem
 from System.Windows.Controls.Primitives import UniformGrid
 from System.Windows.Media import PointCollection, Stretch
 from System.Windows.Media.Imaging import BitmapCacheOption, BitmapImage
@@ -338,14 +338,9 @@ def _trash(page):
 
 
 def _vital(grid, title, *, meter=False, history=False):
-    card = make(Border, Margin=Thickness(0, 0, 8, 8), Padding=Thickness(12, 9, 12, 8),
-                BorderThickness=Thickness(1))
-    card.SetResourceReference(Border.BackgroundProperty, "Layer")
-    card.SetResourceReference(Border.BorderThicknessProperty, "PanelStroke")
-    card.SetResourceReference(Border.BorderBrushProperty, "Edge")
-    card.SetResourceReference(Border.CornerRadiusProperty, "PanelRadius")
     panel = StackPanel()
-    card.Child = panel
+    card = make(ContentControl, Margin=Thickness(0, 0, 8, 8), Padding=Thickness(12, 9, 12, 8), Content=panel)
+    card.SetResourceReference(ContentControl.StyleProperty, "ActiveCard")
     panel.Children.Add(label(title, 12, muted=True))
     value = label("—", 22)
     value.FontWeight = FontWeights.SemiBold
@@ -743,20 +738,21 @@ def _about(page):
             page.run(lambda: page.post("/api/system/shutdown", {}), message=tr("Quitting Hub…", "Выключаю Hub…"))
 
     def tutorial():
-        MessageBox.Show(
-            Window.GetWindow(title),
-            tr(
-                "Choose a tool in the sidebar.\n\n"
-                "Files moved to Hub Trash can be restored.\n\n"
-                "Open Phone Transfer to send files and text over Wi-Fi.\n\n"
-                "Change the theme and startup options in Settings.",
-                "Выбирай инструменты на боковой панели.\n\n"
-                "Файлы, перемещённые в корзину Hub, можно вернуть на место.\n\n"
-                "Открой QR-Drop, чтобы передать файлы и текст по Wi-Fi.\n\n"
-                "Тему оформления и параметры запуска можно поменять в настройках.",
-            ),
-            tr("Getting to know Hub", "Знакомство с Hub"),
+        heading = tr("Getting to know Hub", "Знакомство с Hub")
+        body = tr(
+            "Choose a tool in the sidebar.\n\n"
+            "Files moved to Hub Trash can be restored.\n\n"
+            "Open Phone Transfer to send files and text over Wi-Fi.\n\n"
+            "Change the theme and startup options in Settings.",
+            "Выбирай инструменты на боковой панели.\n\n"
+            "Файлы, перемещённые в корзину Hub, можно вернуть на место.\n\n"
+            "Открой QR-Drop, чтобы передать файлы и текст по Wi-Fi.\n\n"
+            "Тему оформления и параметры запуска можно поменять в настройках.",
         )
+        if page.hub.settings.get("hub-style") == "material":
+            page.hub.material_controls.confirm(heading, body, confirmation=False)
+        else:
+            MessageBox.Show(Window.GetWindow(title), body, heading)
 
     def render_shortcuts(data):
         desktop_button.Visibility = start_button.Visibility = Visibility.Visible if data.get("supported") else Visibility.Collapsed

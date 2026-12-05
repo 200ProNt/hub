@@ -62,7 +62,7 @@ class AutostartTestCase(unittest.TestCase):
         self.registry = FakeRegistry()
         self.patches = [
             patch.object(autostart, "_registry", lambda: self.registry),
-            patch.object(autostart, "command", lambda script=None, executable=None: '"pyw" "hub.py" --no-browser'),
+            patch.object(autostart, "command", lambda script=None, executable=None: '"pyw" "hub.py" --background'),
         ]
         for item in self.patches:
             item.start()
@@ -81,7 +81,7 @@ class AutostartTestCase(unittest.TestCase):
         state = autostart.set_enabled(True)
         self.assertTrue(state["enabled"])
         self.assertTrue(state["matches"])
-        self.assertEqual(self.registry.values["Hub"], '"pyw" "hub.py" --no-browser')
+        self.assertEqual(self.registry.values["Hub"], '"pyw" "hub.py" --background')
 
         state = autostart.set_enabled(False)
         self.assertFalse(state["enabled"])
@@ -108,10 +108,10 @@ class AutostartTestCase(unittest.TestCase):
 
 
 class CommandTestCase(unittest.TestCase):
-    def test_command_points_at_the_real_server_and_asks_for_no_browser(self):
+    def test_command_starts_the_windows_app_in_the_background(self):
         value = autostart.command()
-        self.assertIn("server.py", value)
-        self.assertTrue(value.endswith("--no-browser"))
+        self.assertIn("desktop.py", value)
+        self.assertTrue(value.endswith("--background"))
         self.assertTrue(value.startswith('"'))
 
     def test_pythonw_is_preferred_so_no_console_window_appears(self):

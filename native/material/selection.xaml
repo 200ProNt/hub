@@ -1,0 +1,144 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style x:Key="M3.Toggle" TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource M3.Color.onSurface}" />
+    <Setter Property="FontSize" Value="{DynamicResource M3.Type.BodyMedium.Size}" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource M3.Focus}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <DockPanel Background="{DynamicResource M3.Transparent}" LastChildFill="True">
+            <Grid DockPanel.Dock="Left" Width="48" Height="40">
+              <Border x:Name="M3State" Width="40" Height="40" IsHitTestVisible="False"
+                      CornerRadius="{DynamicResource M3.Shape.ExtraLarge}" Opacity="0"
+                      Background="{DynamicResource M3.Color.onSurface}" />
+              <Border x:Name="Box" Width="18" Height="18" CornerRadius="{DynamicResource M3.Shape.ExtraSmall}"
+                      BorderBrush="{DynamicResource M3.Color.onSurfaceVariant}" BorderThickness="2">
+                <Path x:Name="Mark" Data="M0 4 L3 7 L10 0" Stroke="{DynamicResource M3.Color.onPrimary}"
+                      StrokeThickness="2" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <Border x:Name="SwitchTrack" Width="44" Height="26" Visibility="Collapsed" BorderThickness="2"
+                      CornerRadius="{DynamicResource M3.Shape.Large}" BorderBrush="{DynamicResource M3.Color.outline}"
+                      Background="{DynamicResource M3.Color.surfaceContainerHighest}">
+                <Ellipse x:Name="Thumb" Width="15" Height="15" HorizontalAlignment="Left"
+                         Margin="4,0" Fill="{DynamicResource M3.Color.outline}" />
+              </Border>
+            </Grid>
+            <ContentPresenter x:Name="Label" VerticalAlignment="Center" RecognizesAccessKey="True">
+              <ContentPresenter.Resources>
+                <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
+              </ContentPresenter.Resources>
+            </ContentPresenter>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="M3.Switch">
+              <Setter TargetName="Box" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="SwitchTrack" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource M3.Color.primary}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource M3.Color.primary}" />
+              <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+              <Setter TargetName="SwitchTrack" Property="Background" Value="{DynamicResource M3.Color.primary}" />
+              <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{DynamicResource M3.Color.primary}" />
+              <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource M3.Color.onPrimary}" />
+              <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+              <Setter TargetName="M3State" Property="Background" Value="{DynamicResource M3.Color.primary}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="{x:Null}">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource M3.Color.primary}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource M3.Color.primary}" />
+              <Setter TargetName="Mark" Property="Data" Value="M0 0 H10" />
+              <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Box" Property="Opacity" Value="{DynamicResource M3.State.Disabled}" />
+              <Setter TargetName="SwitchTrack" Property="Opacity" Value="{DynamicResource M3.State.Disabled}" />
+              <Setter TargetName="Label" Property="Opacity" Value="{DynamicResource M3.State.Disabled}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="M3.Switch" TargetType="CheckBox" BasedOn="{StaticResource M3.Toggle}">
+    <Setter Property="Tag" Value="M3.Switch" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+  </Style>
+  <Style x:Key="M3.SwitchCaption" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource M3.Type.BodyLarge.Size}" />
+    <Style.Triggers>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="{DynamicResource M3.State.Disabled}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <ControlTemplate x:Key="M3.RowTemplate" TargetType="ContentControl">
+    <Border Background="{TemplateBinding Background}" CornerRadius="{DynamicResource M3.Shape.Small}">
+      <Grid>
+        <Border x:Name="M3State" Background="{TemplateBinding Foreground}" Opacity="0"
+                CornerRadius="{DynamicResource M3.Shape.Small}" IsHitTestVisible="False" />
+        <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}"
+                          VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
+          <ContentPresenter.Resources>
+            <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
+          </ContentPresenter.Resources>
+        </ContentPresenter>
+      </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Content" Property="Opacity" Value="{DynamicResource M3.State.Disabled}" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+  <Style x:Key="M3.Row" TargetType="ContentControl">
+    <Setter Property="Background" Value="{DynamicResource M3.Transparent}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3.Color.onSurface}" />
+    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="{DynamicResource M3.Type.BodyMedium.Size}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource M3.Focus}" />
+    <Setter Property="Template" Value="{StaticResource M3.RowTemplate}" />
+  </Style>
+  <Style x:Key="M3.ListItem" TargetType="ListBoxItem" BasedOn="{StaticResource M3.Row}">
+    <Style.Triggers>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Background" Value="{DynamicResource M3.Color.secondaryContainer}" />
+        <Setter Property="Foreground" Value="{DynamicResource M3.Color.onSecondaryContainer}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="M3.ChoiceItem" TargetType="ComboBoxItem" BasedOn="{StaticResource M3.Row}">
+    <Style.Triggers>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Background" Value="{DynamicResource M3.Color.secondaryContainer}" />
+        <Setter Property="Foreground" Value="{DynamicResource M3.Color.onSecondaryContainer}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="M3.List" TargetType="ListBox">
+    <Setter Property="Background" Value="{DynamicResource M3.Color.surfaceContainerLow}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3.Color.onSurface}" />
+    <Setter Property="Padding" Value="4" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+    <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBox">
+          <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                  CornerRadius="{DynamicResource M3.Shape.Medium}">
+            <ScrollViewer Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled">
+              <ItemsPresenter />
+            </ScrollViewer>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

@@ -25,6 +25,20 @@ try {
     if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) { throw 'Не найден собранный Rust Worker' }
     $icon = Join-Path $root 'web\hub-icon.ico'
     $iconHash = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash.Substring(0, 12).ToLowerInvariant()
+    $glassData = @()
+    $framework = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
+    $csc = Join-Path $framework 'csc.exe'
+    if ((Test-Path -LiteralPath $csc) -and (Test-Path -LiteralPath "$env:SystemRoot\System32\d3dcompiler_47.dll")) {
+        $shader = New-Item -ItemType Directory -Force (Join-Path $build 'caption-glass')
+        & $Python (Join-Path $PSScriptRoot 'compile_glass.py') "$root/native/shaders/CaptionGlass.hlsl" "$shader/CaptionGlass.ps"
+        if ($LASTEXITCODE) { throw 'Не удалось скомпилировать CaptionGlass.hlsl' }
+        & $csc /nologo /target:library "/out:$shader\Hub.CaptionGlass.dll" "/reference:$framework\WPF\WindowsBase.dll" `
+            "/reference:$framework\WPF\PresentationCore.dll" "$root\native\shaders\CaptionGlass.cs"
+        if ($LASTEXITCODE) { throw 'Не удалось собрать эффект CaptionGlass для WPF' }
+        $glassData = @('--add-data', "$shader;native/caption-glass")
+    } else {
+        Write-Warning 'Компиляторы Windows недоступны. Hub использует панели Glass без преломления.'
+    }
     # PyInstaller ищет DLL в PATH. В сборку могут попасть системные DLL соседних приложений.
     $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
     & $Python -m PyInstaller --noconfirm --onedir --contents-directory $runtimeName --windowed --name Hub `
@@ -33,7 +47,7 @@ try {
         --add-data "$root\native\window.xaml;native" --add-data "$root/native/flags;native/flags" --add-data "$root\README.md;." `
         --add-data "$root\web\drop.html;web" --add-data "$root\web\transfer.html;web" `
         --add-data "$root\web\transfer.js;web" `
-        --add-data "$root\LICENSE;." "$root\desktop.py"
+        --add-data "$root\LICENSE;." @glassData "$root\desktop.py"
     if ($LASTEXITCODE) { throw 'Не удалось собрать Hub.exe' }
     $pythonDll = & $Python -c 'import sys; print("python%d%d.dll" % sys.version_info[:2])'
     if ($LASTEXITCODE) { throw 'Не удалось определить версию Python' }

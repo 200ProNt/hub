@@ -12,6 +12,13 @@ from tools import paths
 
 RUST_DISKMAP = "hub-experimental-rust-diskmap"
 UPDATE_CHANNEL = "hub-update-channel"
+GLASS_VALUES = {
+    # Keeps muted text readable on Glass surfaces over both black and white.
+    "glass-transparency": (0, 12, 8),
+    "glass-rim-width": (0, 6, 2),
+    "glass-rim-light": (0, 100, 55),
+    "glass-shadow": (0, 60, 28),
+}
 OPTIONS = {
     "hub-language": {"en", "ru"},
     "hub-theme": {"auto", "light", "dark"},
@@ -27,6 +34,15 @@ OPTIONS = {
     UPDATE_CHANNEL: {"stable", "beta"},
 }
 _lock = threading.RLock()
+
+
+def glass_value(key, stored):
+    low, high, default = GLASS_VALUES[key]
+    if isinstance(stored, str) and re.fullmatch(r"[0-9]{1,3}", stored):
+        value = int(stored)
+        if low <= value <= high:
+            return value
+    return default
 
 
 def system_theme():
@@ -58,6 +74,7 @@ def update(values: dict) -> dict:
             key: value for key, value in values.items()
             if isinstance(value, str) and (
                 value in OPTIONS.get(key, ()) or
+                key in GLASS_VALUES and str(glass_value(key, value)) == value or
                 key == "hub-release-seen" and re.fullmatch(r"\d{1,5}(?:\.\d{1,5}){2,4}", value)
             )
         })

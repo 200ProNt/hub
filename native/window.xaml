@@ -31,6 +31,42 @@
     <CornerRadius x:Key="FieldRadius">13</CornerRadius>
     <CornerRadius x:Key="PanelRadius">22</CornerRadius>
     <CornerRadius x:Key="RowRadius">10</CornerRadius>
+    <Style x:Key="GlassPanel" TargetType="ContentControl">
+      <Setter Property="Background" Value="{DynamicResource GlassPanelFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource GlassRim}" />
+      <Setter Property="BorderThickness" Value="{DynamicResource PanelStroke}" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="IsTabStop" Value="False" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContentControl">
+            <Grid Background="Transparent">
+              <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource PanelRadius}"
+                      Effect="{DynamicResource GlassShadow}" IsHitTestVisible="False" />
+              <Border BorderBrush="{DynamicResource GlassBevel}" BorderThickness="{DynamicResource GlassBevelWidth}"
+                      Margin="{DynamicResource GlassInsetOffset}" CornerRadius="{DynamicResource GlassInsetRadius}"
+                      IsHitTestVisible="False" />
+              <Border BorderBrush="{DynamicResource GlassInset}" BorderThickness="1"
+                      Margin="{DynamicResource GlassInsetOffset}" CornerRadius="{DynamicResource GlassInsetRadius}"
+                      IsHitTestVisible="False" />
+              <Border BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter RecognizesAccessKey="True" />
+              </Border>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="GlassDialogTitle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="18" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style x:Key="GlassDialogHint" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
     <Style x:Key="KeyboardFocus" TargetType="Control">
       <Setter Property="Template">
         <Setter.Value>
@@ -70,6 +106,8 @@
             <Grid x:Name="Surface" Background="Transparent">
               <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                       BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource ControlRadius}" />
+              <Border x:Name="CaptionLens" Background="White" CornerRadius="{DynamicResource ControlRadius}"
+                      IsHitTestVisible="False" Opacity="0" />
               <Border x:Name="Highlight" Margin="{TemplateBinding BorderThickness}" Background="{TemplateBinding Foreground}"
                       CornerRadius="{DynamicResource ControlRadius}" Opacity="0" />
               <ContentPresenter x:Name="Caption" Style="{StaticResource WrappedContent}"
@@ -541,6 +579,9 @@
   <Grid Background="{DynamicResource Tint}">
     <Grid x:Name="Shell">
       <Grid.RowDefinitions><RowDefinition Height="45" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+      <Border Grid.RowSpan="2" Background="{DynamicResource GlassAmbient}" IsHitTestVisible="False" />
+      <Border x:Name="GlassCaptionBackdrop" Background="{DynamicResource GlassCaptionLight}" Width="300"
+              HorizontalAlignment="Right" IsHitTestVisible="False" />
       <DockPanel Margin="17,4,9,3" LastChildFill="False">
         <StackPanel x:Name="Brand" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" />
         <StackPanel x:Name="WindowActions" DockPanel.Dock="Right" Orientation="Horizontal"
@@ -548,15 +589,14 @@
       </DockPanel>
       <Grid Grid.Row="1" Margin="12,0,12,12">
         <Grid.ColumnDefinitions><ColumnDefinition x:Name="NavColumn" Width="215" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-        <Border x:Name="NavigationRail" CornerRadius="{DynamicResource PanelRadius}" Background="{DynamicResource ChromeFill}"
-                BorderBrush="{DynamicResource GlassRim}" BorderThickness="{DynamicResource PanelStroke}" Padding="7">
+        <ContentControl x:Name="NavigationRail" Style="{DynamicResource ActiveRail}" Background="{DynamicResource ChromeFill}" Padding="7">
           <DockPanel>
             <StackPanel x:Name="NavFoot" DockPanel.Dock="Bottom" Margin="0,7,0,0" />
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel x:Name="Nav" KeyboardNavigation.TabNavigation="Continue" />
             </ScrollViewer>
           </DockPanel>
-        </Border>
+        </ContentControl>
         <Border x:Name="Reflection" CornerRadius="{DynamicResource PanelRadius}" IsHitTestVisible="False" Opacity="0">
           <Border.Background>
             <RadialGradientBrush RadiusX=".8" RadiusY=".25">
@@ -567,6 +607,8 @@
         </Border>
         <Grid Grid.Column="1" Margin="12,0,0,0">
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+          <Border x:Name="GlassSearchBackdrop" Background="{DynamicResource GlassCaptionLight}" Width="240"
+                  HorizontalAlignment="Left" IsHitTestVisible="False" />
           <StackPanel x:Name="TopBar" Orientation="Horizontal" Margin="4,0,0,12" />
           <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                         Padding="5,2,10,5">
@@ -581,16 +623,16 @@
     </Grid>
     <Grid x:Name="Overlay" Visibility="Collapsed" Background="{DynamicResource Scrim}"
           shell:WindowChrome.IsHitTestVisibleInChrome="True">
-      <Border x:Name="Palette" CornerRadius="{DynamicResource PanelRadius}" BorderThickness="1" BorderBrush="{DynamicResource GlassRim}"
-              Background="{DynamicResource Layer}" Padding="18" MaxWidth="620" Margin="18,62,18,15"
+      <ContentControl x:Name="Palette" Style="{DynamicResource ActiveDialog}" BorderThickness="{DynamicResource DialogStroke}"
+              Padding="18" MaxWidth="620" Margin="18,62,18,15"
               HorizontalAlignment="Stretch" VerticalAlignment="Top" KeyboardNavigation.TabNavigation="Cycle">
         <StackPanel>
-          <TextBlock x:Name="SearchTitle" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10" />
+          <TextBlock x:Name="SearchTitle" Style="{DynamicResource ActiveDialogTitle}" Margin="0,0,0,10" />
           <TextBox x:Name="SearchInput" />
           <ListBox x:Name="SearchResults" Margin="0,10,0,0" MaxHeight="320" />
-          <TextBlock x:Name="SearchHint" Foreground="{DynamicResource Muted}" Margin="0,8,0,0" FontSize="12" />
+          <TextBlock x:Name="SearchHint" Style="{DynamicResource ActiveDialogHint}" Margin="0,8,0,0" />
         </StackPanel>
-      </Border>
+      </ContentControl>
     </Grid>
   </Grid>
 </Window>

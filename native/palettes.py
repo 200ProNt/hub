@@ -28,8 +28,7 @@ ACCENTS = {
     "sunset": ("#E9B7A2", "#8C4D3B"),
     "pink": ("#E4B8CD", "#834D69"),
 }
-MATERIAL_CONTROL_RADIUS = 8
-RADII = {"glass": (16, 12, 22, 10), "material": (MATERIAL_CONTROL_RADIUS, 6, 12, 6)}
+GLASS_RADII = (16, 12, 22, 10)
 
 
 def _tint(color, accent, amount):
@@ -40,13 +39,21 @@ def _tint(color, accent, amount):
     return "#" + alpha + "".join(f"{channel:02X}" for channel in channels)
 
 
-MATERIAL_ROLES = {
+MATERIAL_ALIASES = {
     "Ink": "onSurface", "Muted": "onSurfaceVariant", "Solid": "surface", "Tint": "surface",
     "Glass": "surfaceContainer", "Layer": "surfaceContainerLow", "Field": "surfaceContainerHighest",
     "Feature": "primaryContainer", "FeatureInk": "onPrimaryContainer", "Secondary": "secondary",
     "Hover": "secondaryContainer", "Edge": "outlineVariant", "Accent": "primary",
     "AccentInk": "onPrimary", "Selected": "secondaryContainer", "Track": "surfaceContainerHigh",
 }
+MATERIAL_ROLES = (
+    "primary", "onPrimary", "primaryContainer", "onPrimaryContainer",
+    "secondary", "onSecondary", "secondaryContainer", "onSecondaryContainer",
+    "tertiary", "onTertiary", "tertiaryContainer", "onTertiaryContainer",
+    "surface", "surfaceContainerLowest", "surfaceContainerLow", "surfaceContainer",
+    "surfaceContainerHigh", "surfaceContainerHighest", "onSurface", "onSurfaceVariant",
+    "outline", "outlineVariant", "error", "onError", "errorContainer", "onErrorContainer",
+)
 
 
 @lru_cache(maxsize=16)
@@ -54,14 +61,18 @@ def _material(theme, seed):
     source = Hct.from_int(0xFF000000 | int(seed[1:], 16))
     scheme = SchemeTonalSpot(source, theme == "dark", 0.0, spec_version="2025")
     roles = MaterialDynamicColors(spec="2025")
-    colors = {key: getattr(roles, role).get_hex(scheme)[:7] for key, role in MATERIAL_ROLES.items()}
-    return dict(colors, Scrim="#73000000")
+    return {role: getattr(roles, role).get_hex(scheme)[:7] for role in MATERIAL_ROLES}
+
+
+def material_colors(theme, accent, system_accent=None):
+    seed = ACCENTS[accent][1] if accent in ACCENTS else system_accent or "#6750A4"
+    return _material(theme, seed).copy()
 
 
 def palette(style, theme, accent, system_accent=None):
     if style == "material":
-        seed = ACCENTS[accent][1] if accent in ACCENTS else system_accent or "#6750A4"
-        return _material(theme, seed).copy()
+        colors = material_colors(theme, accent, system_accent)
+        return {key: colors[role] for key, role in MATERIAL_ALIASES.items()} | {"Scrim": "#73000000"}
     colors = dict(zip(KEYS, PALETTES.get((style, theme), PALETTES["glass", "dark"])))
     if accent in ACCENTS:
         chosen = ACCENTS[accent][theme == "light"]

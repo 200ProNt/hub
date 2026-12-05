@@ -4,6 +4,8 @@ cd /d "%~dp0"
 title Hub
 
 set "PY_CMD="
+if exist "%~dp0.venv\Scripts\python.exe" set "PY_CMD=%~dp0.venv\Scripts\python.exe"
+if defined PY_CMD goto :run
 
 REM 1. Проверяем py launcher
 py -3 -c "import sys" >nul 2>nul && set "PY_CMD=py -3"
@@ -57,11 +59,11 @@ exit /b 0
 
 :run
 if "%PY_CMD%"=="py -3" goto :run_py3
-"%PY_CMD%" server.py
+"%PY_CMD%" desktop.py
 goto :check_exit
 
 :run_py3
-py -3 server.py
+py -3 desktop.py
 
 :check_exit
 if errorlevel 1 (

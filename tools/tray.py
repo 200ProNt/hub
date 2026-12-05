@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import ctypes
-import os
 import sys
 import threading
 import time
-import webbrowser
 from ctypes import wintypes
 from tools.i18n import tr
 
@@ -115,11 +113,9 @@ def is_supported() -> bool:
 
 
 def _wnd_proc(hwnd, msg, wparam, lparam):
-    port = _tray_state.get("port", 8770)
-
     if msg == WM_TRAY:
         if lparam in (WM_LBUTTONUP, WM_LBUTTONDBLCLK):
-            _open(port)
+            _open()
             return 0
         if lparam == WM_RBUTTONUP:
             user32 = ctypes.windll.user32
@@ -138,23 +134,21 @@ def _wnd_proc(hwnd, msg, wparam, lparam):
             user32.DestroyMenu(hmenu)
 
             if cmd == ID_MENU_OPEN:
-                _open(port)
+                _open()
             elif cmd == ID_MENU_NOTES:
-                _open(port, "notes")
+                _open("notes")
             elif cmd == ID_MENU_MONITOR:
-                _open(port, "monitor")
+                _open("monitor")
             elif cmd == ID_MENU_DROP:
-                _open(port, "qrdrop")
+                _open("qrdrop")
             elif cmd == ID_MENU_EXIT:
                 if close_window:
                     threading.Thread(target=close_window, daemon=True).start()
-                else:
-                    os._exit(0)
             return 0
 
     elif msg == WM_HOTKEY:
         # Глобальный хоткей нажат (например Ctrl+Alt+H из любой программы)
-        _open(port, "quick")
+        _open("quick")
         return 0
 
     elif msg == WM_CLOSE:
@@ -175,11 +169,9 @@ icon_path = None
 _ready = threading.Event()
 
 
-def _open(port, route=""):
+def _open(route=""):
     if open_window:
         open_window(route)
-    else:
-        webbrowser.open(f"http://127.0.0.1:{port}/" + (f"#{route}" if route else ""))
 
 
 def _run_message_loop(port: int):

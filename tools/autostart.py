@@ -40,8 +40,8 @@ def _pythonw(executable: str | None = None) -> str:
 def command(script: str | None = None, executable: str | None = None) -> str:
     if paths.DESKTOP_EXE is not None and script is None and executable is None:
         return f'"{paths.DESKTOP_EXE}" --background'
-    target = Path(script) if script else ROOT / "server.py"
-    return f'"{_pythonw(executable)}" "{target}" --no-browser'
+    target = Path(script) if script else ROOT / "desktop.py"
+    return f'"{_pythonw(executable)}" "{target}" --background'
 
 
 def _stored() -> str:

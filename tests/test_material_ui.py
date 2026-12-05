@@ -105,22 +105,43 @@ class MaterialThemeTests(unittest.TestCase):
                     field = hub.widget("SearchInput")
                     field.Text = "Поиск"
                     original = field.Style
+                    original_font = hub.window.FontFamily
+                    primary = []
                     for mode in ("dark", "light"):
                         state.update({"hub-style": "material", "hub-theme": mode})
                         hub.apply_theme()
                         kit = hub.material_controls.dictionary
-                        from MaterialDesignThemes.Wpf import ButtonAssist
-                        self.assertEqual(field.Style, kit["MaterialDesignFilledTextBox"])
-                        self.assertEqual(hub.navigation["home"].Style.BasedOn, kit["MaterialDesignFlatButton"])
-                        for control in (hub.navigation["home"], hub.search_button):
-                            self.assertEqual(ButtonAssist.GetCornerRadius(control).TopLeft, 8)
+                        self.assertEqual(field.Style.BasedOn, kit["M3.Field"])
+                        self.assertEqual(hub.navigation["home"].Style.BasedOn, kit["M3.Navigation"])
+                        self.assertEqual(hub.search_button.Style.BasedOn, kit["M3.Search"])
+                        active = hub.navigation[hub.active]
+                        active.ApplyTemplate()
+                        self.assertIsNotNone(active.Template.FindName("M3State", active))
+                        self.assertEqual(active.Tag, "M3.Selected")
+                        self.assertEqual(active.Background.Color,
+                                         hub.window.FindResource("M3.Color.secondaryContainer").Color)
                         self.assertEqual(hub.window.Resources["PanelRadius"].TopLeft, 12)
+                        self.assertEqual(hub.window.FindResource("M3.Shape.ExtraLarge").TopLeft, 28)
+                        self.assertEqual(hub.window.FindResource("M3.Shape.Full"), 0.5)
+                        self.assertEqual(hub.window.FindResource("M3.Type.DisplayLarge.Size"), 57)
+                        self.assertEqual(hub.window.FindResource("M3.Type.BodyMedium.LineHeight"), 20)
+                        self.assertEqual(hub.window.FindResource("M3.State.Hover"), .08)
+                        self.assertEqual(hub.window.FindResource("M3.State.Focus"), .10)
+                        self.assertEqual(hub.window.FindResource("M3.State.Pressed"), .10)
+                        self.assertEqual(hub.window.FindResource("M3.State.Disabled"), .38)
+                        self.assertEqual(hub.window.FontSize, hub.window.FindResource("M3.Type.BodyMedium.Size"))
+                        self.assertIn("Roboto", hub.window.FontFamily.Source)
+                        primary.append(hub.window.FindResource("M3.Color.primary").Color)
+                        self.assertEqual(primary[-1], hub.window.Resources["Accent"].Color)
                         self.assertEqual(field.Text, "Поиск")
                         hub.go("settings")
                         self.assertEqual(hub.current.field("Тест").MinHeight, 56)
                         state["hub-style"] = "glass"
                         hub.apply_theme()
                         self.assertEqual(field.Style, original)
+                        self.assertEqual(hub.window.FontFamily, original_font)
+                        self.assertIsNone(hub.window.TryFindResource("M3.Color.primary"))
+                    self.assertNotEqual(*primary)
                     hub.go("settings")
 
                     def language_choice():

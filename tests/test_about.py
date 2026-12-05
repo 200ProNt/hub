@@ -60,6 +60,8 @@ class AboutTestCase(unittest.TestCase):
         self.assertTrue(start_bat.is_file())
         raw_bytes = start_bat.read_bytes()
         self.assertIn(b"\r\n", raw_bytes)
+        self.assertIn(b'"%PY_CMD%" desktop.py', raw_bytes)
+        self.assertNotIn(b"server.py", raw_bytes)
         lines_with_bare_lf = [line for line in raw_bytes.split(b"\n")[:-1] if not line.endswith(b"\r")]
         self.assertEqual(lines_with_bare_lf, [], "start.bat must strictly use CRLF line endings for cmd.exe compatibility")
 

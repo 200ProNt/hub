@@ -1,7 +1,4 @@
-"""Hub — локальный сайт с инструментами. Один сервер, только stdlib.
-
-Слушает 127.0.0.1, наружу не смотрит.
-"""
+"""Локальный API для окна Hub и страница QR-Drop для телефона."""
 
 from __future__ import annotations
 
@@ -9,11 +6,9 @@ import json
 import os
 import platform
 import re
-import socket
 import subprocess
 import sys
 import threading
-import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -52,12 +47,28 @@ DATA_DIR = paths.DATA_DIR
 START_PORT = 8770
 PORT_ATTEMPTS = 30
 MAX_BODY_BYTES = 8 * 1024 * 1024
-VERSION = "1.6.1"
+VERSION = "1.6.1.1"
 
 # История версий для вкладки «О программе». Новые записи — сверху.
 CHANGELOG = [
     {
         "version": VERSION,
+        "date": "2026-12-05",
+        "title": "Настраиваемый Liquid Glass",
+        "title_en": "Adjustable Liquid Glass",
+        "items": [
+            "Прозрачность панелей, толщина и яркость блика и сила тени настраиваются отдельно.",
+            "У панелей появились градиентная рамка, мягкая тень и внутренний блик.",
+            "Вкладки и настройки открываются в приложении Windows. QR-Drop по-прежнему доступен на телефоне.",
+        ],
+        "items_en": [
+            "Adjust panel transparency, highlight thickness and brightness, and shadow strength.",
+            "Panels now have gradient borders, soft shadows, and inner highlights.",
+            "Tools and settings open in the Windows app. QR-Drop remains available on your phone.",
+        ],
+    },
+    {
+        "version": "1.6.1",
         "date": "2026-11-28",
         "title": "Системные инструменты, резервные копии и сценарии",
         "title_en": "System tools, backups, and workflows",
@@ -859,16 +870,6 @@ class HubHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         try:
-            if path == "/desktop-state.js":
-                state = preferences.read() if getattr(self.server, "desktop", False) else None
-                data = f"window.hubDesktopState = {json.dumps(state)};".encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/javascript; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(data)
-                return
             if path == "/api/info":
                 return self._send_json(
                     {
@@ -983,6 +984,8 @@ class HubHandler(BaseHTTPRequestHandler):
                 )
             if path == "/drop":
                 return self._send_file(WEB_DIR / "drop.html")
+            if path in ("/transfer.html", "/transfer.js"):
+                return self._send_file(WEB_DIR / path[1:])
             if path == "/api/renamer/last-run":
                 return self._send_json({"last_run": renamer.last_run()})
             if path == "/api/drop/info":
@@ -1032,7 +1035,7 @@ class HubHandler(BaseHTTPRequestHandler):
                 return self._send_json({"error": "Неизвестный запрос"}, 404)
         except ApiError as exc:
             return self._send_json({"error": str(exc)}, exc.status)
-        return self._serve_static(path)
+        return self._send_json({"error": "Не найдено"}, 404)
 
     def do_POST(self) -> None:  # noqa: N802
         if not self._security_check():
@@ -1116,10 +1119,6 @@ class HubHandler(BaseHTTPRequestHandler):
             if preferences.OPTIONS.keys() & body.keys():
                 self.server.apply_theme(settings.get("hub-theme") == "dark")
             return settings
-
-        if desktop and path == "/api/desktop/open-transfer":
-            webbrowser.open(f"http://127.0.0.1:{self.server.server_port}/transfer.html")
-            return {"ok": True}
 
         if path == "/api/clipboard/copy":
             item = store().get(str(body.get("id", "")))
@@ -1459,53 +1458,11 @@ class HubHandler(BaseHTTPRequestHandler):
                 preferences.update({"tray": "on" if enabled else "off"})
             return tray.status()
 
-        if path == "/api/system/shutdown":
-            if desktop:
-                threading.Timer(0.3, self.server.close_window).start()
-                return {"ok": True}
-
-            def _stop() -> None:
-                import time
-                time.sleep(0.3)
-                try:
-                    watcher().stop()
-                except Exception:
-                    pass
-                try:
-                    monitor.stop()
-                except Exception:
-                    pass
-                os._exit(0)
-
-            threading.Thread(target=_stop, daemon=True).start()
-            return {"ok": True, "message": "Сервер Hub остановлен"}
+        if desktop and path == "/api/system/shutdown":
+            threading.Timer(0.3, self.server.close_window).start()
+            return {"ok": True}
 
         raise ApiError("Неизвестный запрос", 404)
-
-    def _serve_static(self, path: str) -> None:
-        if getattr(self.server, "native_shell", False) and path not in ("/transfer.html", "/transfer.js"):
-            return self._send_json({"error": "Не найдено"}, 404)
-        relative = "index.html" if path in ("", "/") else unquote(path).lstrip("/")
-        try:
-            target = (WEB_DIR / relative).resolve()
-            target.relative_to(WEB_DIR.resolve())
-        except (ValueError, OSError):
-            return self._send_json({"error": "Не найдено"}, 404)
-        if not target.is_file():
-            return self._send_json({"error": "Не найдено"}, 404)
-        self._send_file(target)
-
-
-def find_port(start: int = START_PORT) -> int:
-    for port in range(start, start + PORT_ATTEMPTS):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                probe.bind(("127.0.0.1", port))
-            except OSError:
-                continue
-            return port
-    raise SystemExit("Не нашёл свободный порт. Закрой лишние программы и попробуй снова.")
 
 
 def start_clipboard() -> clipboard.ClipboardWatcher:
@@ -1515,55 +1472,3 @@ def start_clipboard() -> clipboard.ClipboardWatcher:
     _state.update(store=store_instance, watcher=watcher_instance)
     watcher_instance.start()
     return watcher_instance
-
-
-def main() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
-
-    watcher_instance = start_clipboard()
-
-    open_browser = "--no-browser" not in sys.argv
-    port = find_port()
-    local_ip = qrdrop.get_local_ip()
-    url = f"http://127.0.0.1:{port}/"
-
-    server = HubServer(("0.0.0.0", port), HubHandler)
-    server.daemon_threads = True
-
-    # Запуск иконки в системном трее Windows и глобальных хоткеев (Win+Alt+H)
-    if sys.platform == "win32":
-        try:
-            tray.start_tray(port)
-        except Exception:
-            pass
-
-    print("Hub запущен")
-    print(f"  Адрес на ПК: {url}")
-    print(f"  Обмен с телефоном (QR-Drop): http://{local_ip}:{port}/drop")
-    print(f"  История буфера: {DATA_DIR / 'clipboard.json'}")
-    print("  Закрыть: Ctrl+C или закрой это окно")
-    print()
-
-    if open_browser:
-        threading.Timer(0.7, lambda: webbrowser.open(url)).start()
-
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nОстанавливаюсь…")
-    finally:
-        if sys.platform == "win32":
-            try:
-                tray.stop_tray()
-            except Exception:
-                pass
-        watcher_instance.stop()
-        server.server_close()
-
-
-if __name__ == "__main__":
-    main()
