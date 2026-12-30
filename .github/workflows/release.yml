@@ -71,7 +71,7 @@ jobs:
         run: |
           $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
           $cargo = (Get-Command cargo -CommandType Application | Select-Object -First 1).Source
-          powershell -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 -Python $python -Cargo $cargo -InnoSetup $env:ISCC
+          pwsh -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 -Python $python -Cargo $cargo -InnoSetup $env:ISCC
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh
