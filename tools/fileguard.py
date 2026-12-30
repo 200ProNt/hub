@@ -62,6 +62,13 @@ def get_system_directories() -> set[Path]:
                     system_dirs.add(Path(val).resolve())
                 except OSError:
                     pass
+        local_drives = []
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        for index in range(26):
+            if bitmask & (1 << index):
+                anchor = f"{chr(65 + index)}:\\"
+                if ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(anchor)) in (2, 3):
+                    local_drives.append(anchor)
         for folder_name in (
             "Windows",
             "Program Files",
@@ -70,7 +77,7 @@ def get_system_directories() -> set[Path]:
             "$Recycle.Bin",
             "System Volume Information",
         ):
-            for drive in ("C:\\", "D:\\"):
+            for drive in local_drives or ("C:\\",):
                 p = Path(drive) / folder_name
                 try:
                     if p.exists():
