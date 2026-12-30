@@ -77,7 +77,7 @@ class TrashTestCase(unittest.TestCase):
                 run.mkdir()
                 (run / "journal.json").write_text(json.dumps({
                     "id": "del_legacy", "moved": [{"from": "a", "to": "b", "size": 3}]
-                }))
+                }), encoding="utf-8")
                 self.assertIsNone(trash.last_run("diskmap"))
 
     def test_runs_list_what_can_still_come_back(self):
@@ -108,7 +108,7 @@ class TrashTestCase(unittest.TestCase):
             with patch.dict(os.environ, {"HUB_TRASH_DIR": str(root / "trash")}):
                 broken = root / "trash" / "del_broken"
                 broken.mkdir(parents=True)
-                (broken / "journal.json").write_text("{не json")
+                (broken / "journal.json").write_text("{не json", encoding="utf-8")
                 self.assertEqual(trash.runs(), [])
                 self.assertTrue(broken.is_dir())
 
@@ -150,7 +150,7 @@ class TrashTestCase(unittest.TestCase):
                 trash.move([str(file)], "cleanup")
                 broken = root / "trash" / "del_broken"
                 broken.mkdir(parents=True)
-                (broken / "journal.json").write_text("{не json")
+                (broken / "journal.json").write_text("{не json", encoding="utf-8")
 
                 result = trash.empty()
                 self.assertEqual(result["removed"], 2)
