@@ -12,7 +12,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
 
 from tools import (
     autostart,
@@ -798,7 +798,7 @@ class HubHandler(BaseHTTPRequestHandler):
             sys.stderr.write(f"[hub] {fmt % args}\n")
 
     def _is_private_ip(self, hostname: str) -> bool:
-        if hostname in ("127.0.0.1", "localhost", "[::1]"):
+        if hostname in ("127.0.0.1", "localhost", "::1", "[::1]"):
             return True
         try:
             parts = [int(p) for p in hostname.split(".")]
@@ -817,10 +817,16 @@ class HubHandler(BaseHTTPRequestHandler):
 
     def _is_allowed_host(self) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
-        if not host:
+        if not host or "/" in host or "\\" in host or "@" in host:
             return False
-        hostname = host.split(":")[0]
-        return self._is_private_ip(hostname)
+        try:
+            parsed = urlsplit(f"//{host}")
+            _ = parsed.port
+        except ValueError:
+            return False
+        if parsed.path or parsed.query or parsed.fragment or not parsed.hostname:
+            return False
+        return self._is_private_ip(parsed.hostname)
 
     def _is_allowed_origin(self) -> bool:
         # Проверка Sec-Fetch-Site (отправляется браузерами на все запросы)
@@ -1638,3 +1644,4 @@ def start_clipboard() -> clipboard.ClipboardWatcher:
     _state.update(store=store_instance, watcher=watcher_instance)
     watcher_instance.start()
     return watcher_instance
+
