@@ -101,7 +101,10 @@ def scan(
                     info = os.lstat(child)
                 except OSError:
                     continue
-                if not stat.S_ISREG(info.st_mode) or _is_link(info):
+                if _is_link(info):
+                    skipped_links += 1
+                    continue
+                if not stat.S_ISREG(info.st_mode):
                     continue
                 if info.st_size < min_size:
                     continue
