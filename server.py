@@ -48,12 +48,30 @@ DATA_DIR = paths.DATA_DIR
 START_PORT = 8770
 PORT_ATTEMPTS = 30
 MAX_BODY_BYTES = 8 * 1024 * 1024
-VERSION = "1.6.1.4.1"
+VERSION = "1.6.1.4.2"
 
 # История версий для вкладки «О программе». Новые записи — сверху.
 CHANGELOG = [
     {
         "version": VERSION,
+        "date": "2026-12-30",
+        "title": "Безопасность Host/IPv6, симлинки и автоматизация сборок",
+        "title_en": "Host/IPv6 security, symlink accounting, and automated builds",
+        "items": [
+            "Исправлена проверка IPv6-адресов (::1 и [::1]) и ужесточён разбор заголовка Host для защиты от DNS Rebinding.",
+            "Большие файлы теперь учитывают пропущенные файловые символические ссылки в счётчике ссылок.",
+            "Защита системных каталогов в FileGuard проверяет все подключённые локальные диски вместо только C: и D:.",
+            "Добавлены проверки GitHub Actions CI и автоматическая сборка Windows-установщика.",
+        ],
+        "items_en": [
+            "Fixed IPv6 loopback handling (::1 and [::1]) and tightened Host header parsing against DNS rebinding.",
+            "Big Files now counts skipped file symlinks in the links counter.",
+            "FileGuard checks system folders on all mounted local drives instead of hardcoding C: and D:.",
+            "Added GitHub Actions CI checks and automated Windows installer releases.",
+        ],
+    },
+    {
+        "version": "1.6.1.4.1",
         "date": "2026-12-05",
         "title": "Занятость тома в Карте диска",
         "title_en": "Volume usage in Disk Map",
