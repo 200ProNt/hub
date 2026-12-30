@@ -208,6 +208,33 @@ class LanRouteTests(unittest.TestCase):
                 handler.command, handler.path = method, path
                 self.assertEqual(handler._security_check(), allowed)
 
+    def test_ipv6_and_malformed_hosts_are_validated_strictly(self) -> None:
+        handler = object.__new__(server.HubHandler)
+        for host, allowed in (
+            ("127.0.0.1:8770", True),
+            ("localhost:8770", True),
+            ("[::1]:8770", True),
+            ("[::1]", True),
+            ("192.168.1.10:8770", True),
+            ("[::1]:bad", False),
+            ("[::1]:8770/path", False),
+            ("127.0.0.1@evil.com", False),
+            ("evil.com", False),
+            ("", False),
+        ):
+            with self.subTest(host=host):
+                handler.headers = {"Host": host}
+                self.assertEqual(handler._is_allowed_host(), allowed)
+
+        for origin, allowed in (
+            ("http://[::1]:8770", True),
+            ("http://127.0.0.1:8770", True),
+            ("https://evil.com", False),
+        ):
+            with self.subTest(origin=origin):
+                handler.headers = {"Origin": origin}
+                self.assertEqual(handler._is_allowed_origin(), allowed)
+
 
 class HttpApiSecurityTests(unittest.TestCase):
     @classmethod
@@ -350,3 +377,4 @@ class HttpApiSecurityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
